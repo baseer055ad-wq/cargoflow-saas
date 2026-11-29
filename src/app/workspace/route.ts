@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getActiveSubscription, getAuthContext, isAdminRole } from "@/lib/auth";
 
-// Inline HTML to bypass NFT file tracing issues — includes jszip.min.js for Excel export
+// Inline HTML v2 — includes jszip.min.js for Excel export
 const WORKSPACE_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -29,6 +29,7 @@ const WORKSPACE_HTML = `<!doctype html>
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
   const context = await getAuthContext();
