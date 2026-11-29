@@ -6,6 +6,7 @@
   NODE_VERSION = "22"
   SECRETS_SCAN_OMIT_PATHS = ".next,src/app/account/support/page.tsx,src/app/support/page.tsx,src/components/MarketingFooter.tsx,src/components/PaymentForm.tsx"
   SECRETS_SCAN_OMIT_KEYS = "EMAIL_FROM"
+  BUST_CACHE = "20261129-2"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
