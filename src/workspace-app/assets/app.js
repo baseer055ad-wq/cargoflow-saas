@@ -209,7 +209,7 @@ async function exportPDF(d){
 }
 
 // ===== Freight Calculator Export =====
-function exportFreightPdf(){
+async function exportFreightPdf(){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
     const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
@@ -350,7 +350,7 @@ function exportFreightExcel(){
 }
 
 // ===== Currency Converter Export =====
-function exportFxPdf(){
+async function exportFxPdf(){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
     const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
@@ -442,7 +442,7 @@ function exportFxExcel(){
 }
 
 // ===== Product Library Export =====
-function exportProductsPdf(){
+async function exportProductsPdf(){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
     const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
@@ -514,7 +514,7 @@ function exportProductsExcel(){
 }
 
 // ===== Party Directory Export =====
-function exportPartiesPdf(){
+async function exportPartiesPdf(){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
     const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
@@ -582,7 +582,7 @@ function exportPartiesExcel(){
 }
 
 // ===== Shipments Export =====
-function exportShipmentsPdf(){
+async function exportShipmentsPdf(){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
     const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
