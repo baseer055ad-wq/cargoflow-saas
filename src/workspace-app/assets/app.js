@@ -72,7 +72,7 @@ function buildStyledXLSX(sheets){
   const fonts=[{sz:11,name:'Calibri',color:'000000'},{sz:16,name:'Calibri',color:'000000',bold:true},{sz:12,name:'Calibri',color:'000000',bold:true},{sz:11,name:'Calibri',color:'000000',bold:true}];
   const fills=[{patternType:'none'},{patternType:'solid',fgColor:'D9E1F2'},{patternType:'solid',fgColor:'F2F2F2'}];
   const borders=[{},{top:'thin',bottom:'thin',left:'thin',right:'thin',color:'000000'}];
-  const cellXfs=[{numFmtId:0,fontId:0,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:1,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:3,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:0,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:0,fillId:3,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1}];
+  const cellXfs=[{numFmtId:0,fontId:3,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:1,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:3,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:3,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:3,fillId:3,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1}];
   // workbook.xml
   let wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr codeName="ThisWorkbook"/><sheets>';
   sheets.forEach((s,i)=>{wb+=`<sheet name="${escapeXml(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`;});
@@ -203,10 +203,10 @@ async function exportPDF(d){
     const tTitle=type.toUpperCase()
     const tTitleW=fontBold.widthOfTextAtSize(tTitle,14)
     drawText(tTitle,(width-tTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=18
-    drawText(`Ref: ${d.number||''}`,width-margin-100,y,9);y-=12
-    drawText(`Date: ${d.date||''}`,width-margin-100,y,9);y-=12
-    drawText(`Currency: ${d.currency||'USD'}`,width-margin-100,y,9);y-=20
-    const drawParty=(label,val,x,y,width)=>{drawText(label,x,y,8,true,rgb(0.03,0.4,0.5));y-=11;val.split('\n').forEach(l=>{drawText(l,x,y,8);y-=10});return y}
+    drawText(`Ref: ${d.number||''}`,(width-tTitleW)/2,y,9);y-=12
+    drawText(`Date: ${d.date||''}`,(width-tTitleW)/2,y,9);y-=12
+    drawText(`Currency: ${d.currency||'USD'}`,(width-tTitleW)/2,y,9);y-=20
+    const drawParty=(label,val,x,y,width)=>{drawText(label,x,y,8,true,rgb(0.03,0.4,0.5));y-=11;val.split('\n').forEach(l=>{drawText(l,x,y,8,true);y-=10});return y}
     let colW=(width-2*margin-20)/3
     let yShip=drawParty('SHIPPER / EXPORTER',
       db.parties.find(x=>x.id===d.shipper)?`${db.parties.find(x=>x.id===d.shipper).name}\n${db.parties.find(x=>x.id===d.shipper).address||''}\n${db.parties.find(x=>x.id===d.shipper).city||''} ${db.parties.find(x=>x.id===d.shipper).country||''}\n${db.parties.find(x=>x.id===d.shipper).phone||''}\n${db.parties.find(x=>x.id===d.shipper).email||''}\n${db.parties.find(x=>x.id===d.shipper).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.shipper).tax:''}`:d.manualShipper||'—',
@@ -227,7 +227,7 @@ async function exportPDF(d){
       page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       drawText(label,margin+3,y-10,8,true)
-      drawText(val,margin+col1W+3,y-10,8)
+      drawText(String(val),margin+col1W+3,y-10,8,true)
       y-=cellH
     })
     y-=8
@@ -242,7 +242,7 @@ async function exportPDF(d){
       d.lines.forEach((l,idx)=>{
         if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
         const vals=[idx+1,fit(l.description,colWidths[1]-4),fit(l.hs,colWidths[2]-4),l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]
-        vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+        vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
         y-=cellH
       })
       const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
@@ -328,7 +328,7 @@ async function exportFreightPdf(){
       page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       drawText(label,margin+3,y-10,8,true)
-      drawText(String(val),margin+col1W+3,y-10,8)
+      drawText(String(val),margin+col1W+3,y-10,8,true)
       y-=cellH
     })
     y-=10
@@ -349,7 +349,7 @@ async function exportFreightPdf(){
       page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       drawText(label,margin+3,y-10,8,true)
-      drawText(String(val),margin+col1W+3,y-10,8)
+      drawText(String(val),margin+col1W+3,y-10,8,true)
       y-=cellH
     })
     y-=16
@@ -455,7 +455,7 @@ async function exportFxPdf(){
       page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
       drawText(label,margin+3,y-10,8,true)
-      drawText(String(val),margin+col1W+3,y-10,8)
+      drawText(String(val),margin+col1W+3,y-10,8,true)
       y-=cellH
     })
     y-=16
@@ -538,7 +538,7 @@ async function exportProductsPdf(){
     db.products.forEach((p,idx)=>{
       if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
       const vals=[idx+1,sane(p.description.slice(0,80)),sane(p.hs||''),p.unit||'PCS',N(p.price).toFixed(2),p.currency||'USD']
-      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
       y-=cellH
     })
     const pdfBytes=await pdf.save()
@@ -614,7 +614,7 @@ async function exportPartiesPdf(){
     db.parties.forEach((p,idx)=>{
       if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
       const vals=[idx+1,sane(p.name.slice(0,80)),sane(p.country||''),sane(p.contact||''),sane(p.email||''),sane(p.phone||'')]
-      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
       y-=cellH
     })
     const pdfBytes=await pdf.save()
@@ -690,7 +690,7 @@ async function exportShipmentsPdf(){
     db.shipments.slice().reverse().forEach((s,idx)=>{
       if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
       const vals=[idx+1,sane(s.ref||''),sane((s.vessel||'')+' / '+(s.voyage||'')),sane((s.pol||'')+' → '+(s.pod||'')),sane((s.etd||'')+' / '+(s.eta||'')),sane(s.status||'Planning')]
-      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
       y-=cellH
     })
     const pdfBytes=await pdf.save()
