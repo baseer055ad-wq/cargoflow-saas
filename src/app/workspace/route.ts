@@ -11,6 +11,7 @@ const WORKSPACE_HTML = `<!doctype html>
 <meta name="theme-color" content="#081628">
 <meta name="robots" content="noindex">
 <title>CargoFlow | Workspace</title>
+<!-- v9 -->
 <link rel="icon" href="/workspace/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/workspace/assets/styles.css">
 <script src="/workspace/assets/lib/xlsx.min.js"></script>
