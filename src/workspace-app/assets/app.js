@@ -1,5 +1,7 @@
 /* CargoFlow Pakistan — private cloud business workspace with account login and backend authorization. */
 (()=>{'use strict';
+// Remove legacy cache-first service workers so users always get fresh pages.
+if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});if(globalThis.caches){caches.keys().then(ks=>ks.forEach(k=>caches.delete(k))).catch(()=>{})}}
 const KEY='cargoflow_pk_v1';
 const today=()=>new Date().toLocaleDateString('en-CA');
 const id=()=> (globalThis.crypto?.randomUUID?.()||('id'+Date.now()+Math.random().toString(36).slice(2)));
