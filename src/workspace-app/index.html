@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#081628">
+<meta name="robots" content="noindex">
+<title>CargoFlow | Workspace</title>
+<link rel="icon" href="/workspace/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/workspace/assets/styles.css">
+</head>
+<body>
+<div class="app-shell"><aside class="sidebar" id="sidebar"><div class="brand" data-page="dashboard" role="button" tabindex="0"><span class="brand-mark"><svg viewBox="0 0 48 48" fill="none"><path d="M5 29 24 38 43 29 24 20 5 29Z" stroke="currentColor" stroke-width="3"/><path d="M24 11v27M14 17l10-6 10 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M7 39c5 3 9 3 14 0s9-3 14 0 9 3 13 0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span><span><b>CargoFlow</b><small>Pakistan workspace</small></span></div>
+<div class="nav-heading">WORKSPACE</div><nav class="nav" id="nav"><button class="nav-link active" data-page="dashboard"><span class="ico">◈</span> Overview</button><button class="nav-link" data-page="shipments"><span class="ico">▤</span> Shipments</button><button class="nav-link" data-page="documents"><span class="ico">▣</span> Documents</button><button class="nav-link" data-page="parties"><span class="ico">♧</span> Party directory</button><button class="nav-link" data-page="products"><span class="ico">⬡</span> Product library</button><div class="nav-heading subt">TOOLS</div><button class="nav-link" data-page="freight"><span class="ico">▥</span> Freight calculator</button><button class="nav-link" data-page="currency"><span class="ico">⇄</span> Exchange rates</button><button class="nav-link" data-page="settings"><span class="ico">⚙</span> Settings &amp; backup</button></nav>
+<div class="sidebar-bottom"><span class="dot"></span><div><b>Private cloud workspace</b><small>Saved to your account</small></div></div></aside>
+<div class="main-area"><header class="topbar"><div class="top-left"><button id="mobileMenu" class="icon-btn menu-mobile" aria-label="Toggle menu">☰</button><div class="breadcrumb">Workspace <span>/</span> <strong id="bread">Overview</strong></div></div><div class="top-actions"><span id="netStatus" class="status"><span class="dot"></span> Checking connection</span><button class="top-btn" id="backupTop" title="Export your saved data">⇩ <span>Backup</span></button><a class="top-btn" href="/account" title="Account and billing">Account</a><div class="avatar">CF</div></div></header><main id="main"></main><footer class="footer">CargoFlow · Pakistan edition <span>Independent document preparation tool — not an official customs portal</span></footer></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="cloudStatus" style="position:fixed;left:16px;bottom:16px;z-index:9999;background:#071827;color:#9fd8d2;border:1px solid #16455a;border-radius:20px;padding:7px 12px;font:700 10px/1 Arial,sans-serif;letter-spacing:.04em;box-shadow:0 8px 20px rgba(4,22,34,.25);">Connecting to your cloud workspace…</div>
+<script>
+(async () => {
+  const KEY = 'cargoflow_pk_v1';
+  const statusEl = document.getElementById('cloudStatus');
+  const setStatus = (text, tone) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.style.color = tone === 'error' ? '#ffb1aa' : tone === 'warn' ? '#ffd59a' : '#9fd8d2';
+  };
+  let suppress = false;
+  let timer = null;
+  const nativeSet = Storage.prototype.setItem;
+  const nativeRemove = Storage.prototype.removeItem;
+
+  async function push(data) {
+    try {
+      const response = await fetch('/api/workspace', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data }),
+      });
+      if (!response.ok) throw new Error('save failed');
+      setStatus('Cloud saved ✓');
+    } catch (error) {
+      setStatus('Offline — changes are local only', 'warn');
+    }
+  }
+
+  function queue(data) {
+    clearTimeout(timer);
+    setStatus('Saving to cloud…');
+    timer = setTimeout(() => push(data), 700);
+  }
+
+  Storage.prototype.setItem = function (key, value) {
+    nativeSet.call(this, key, value);
+    if (key === KEY && !suppress) {
+      try { queue(JSON.parse(value)); } catch (error) {}
+    }
+  };
+
+  Storage.prototype.removeItem = function (key) {
+    nativeRemove.call(this, key);
+    if (key === KEY && !suppress) queue({});
+  };
+
+  try {
+    const response = await fetch('/api/workspace', { cache: 'no-store' });
+    if (response.ok) {
+      const payload = await response.json();
+      const cloudData = payload && payload.data;
+      if (cloudData && typeof cloudData === 'object' && Object.keys(cloudData).length) {
+        suppress = true;
+        nativeSet.call(localStorage, KEY, JSON.stringify(cloudData));
+        suppress = false;
+        setStatus('Cloud workspace loaded ✓');
+      } else {
+        const local = localStorage.getItem(KEY);
+        if (local) {
+          try { await push(JSON.parse(local)); } catch (error) {}
+        } else {
+          setStatus('Cloud workspace ready');
+        }
+      }
+    } else {
+      setStatus('Cloud unavailable — working locally', 'warn');
+    }
+  } catch (error) {
+    setStatus('Cloud unavailable — working locally', 'warn');
+  }
+
+  const script = document.createElement('script');
+  script.src = '/workspace/assets/app.js';
+  script.defer = true;
+  document.body.appendChild(script);
+
+  window.addEventListener('online', () => {
+    const local = localStorage.getItem(KEY);
+    if (local) {
+      try { queue(JSON.parse(local)); } catch (error) {}
+    }
+  });
+  window.addEventListener('offline', () => setStatus('Offline — changes are local only', 'warn'));
+  window.addEventListener('beforeunload', () => {
+    const local = localStorage.getItem(KEY);
+    if (!local) return;
+    try {
+      navigator.sendBeacon('/api/workspace', new Blob([JSON.stringify({ data: JSON.parse(local) })], { type: 'application/json' }));
+    } catch (error) {}
+  });
+})();
+</script>
+</body>
+</html>
