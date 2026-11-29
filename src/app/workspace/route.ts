@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getActiveSubscription, getAuthContext, isAdminRole } from "@/lib/auth";
 
-// Inline HTML v2 — includes jszip.min.js for Excel export
+// Force function rebuild - workspace HTML with jszip.min.js for Excel export
 const WORKSPACE_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -11,7 +11,7 @@ const WORKSPACE_HTML = `<!doctype html>
 <meta name="theme-color" content="#081628">
 <meta name="robots" content="noindex">
 <title>CargoFlow | Workspace</title>
-<!-- v9 -->
+<!-- v10 -->
 <link rel="icon" href="/workspace/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/workspace/assets/styles.css">
 <script src="/workspace/assets/lib/xlsx.min.js"></script>
