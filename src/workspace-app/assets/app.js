@@ -58,55 +58,114 @@ function download(filename,content,mime='text/plain'){let b=new Blob([content],{
 function printDocument(d){let w=window.open('','_blank');if(!w){toast('Please allow pop-ups, then try printing again.');return}w.document.open();w.document.write(`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function wordDocument(d){download((d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.doc',`<html><head><meta charset="utf-8"><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`,'application/msword')}
 
-function exportExcel(d){
+// ===== Custom Styled XLSX Generator (professional formatting, no SheetJS Pro required) =====
+function buildStyledXLSX(sheets){
+  // sheets = [{ name, rows, styles, colWidths }]
+  // rows = array of arrays (cell values)
+  // styles = array of arrays matching rows, each cell: { style: index }
+  // colWidths = array of column widths
+  const escapeXml=s=>String(s??'').replace(/&/g,'&'+'amp;').replace(/</g,'&'+'lt;').replace(/>/g,'&'+'gt;').replace(/"/g,'&'+'quot;').replace(/'/g,'&'+'apos;');
+  const cellRef=(r,c)=>{let col='';c+=1;while(c>0){c--;col=String.fromCharCode(65+(c%26))+col;c=Math.floor(c/26);}return col+(r+1);};
+  // Shared String Table
+  const sst=[];const sstMap=new Map();const sstIndex=v=>{const key=String(v);if(sstMap.has(key))return sstMap.get(key);const idx=sst.length;sstMap.set(key,idx);sst.push(escapeXml(key));return idx;};
+  // Style definitions (font, fill, border, number format)
+  const fonts=[{sz:11,name:'Calibri',color:'000000'},{sz:16,name:'Calibri',color:'000000',bold:true},{sz:12,name:'Calibri',color:'000000',bold:true},{sz:11,name:'Calibri',color:'000000',bold:true}];
+  const fills=[{patternType:'none'},{patternType:'solid',fgColor:'D9E1F2'},{patternType:'solid',fgColor:'F2F2F2'}];
+  const borders=[{},{top:'thin',bottom:'thin',left:'thin',right:'thin',color:'000000'}];
+  const cellXfs=[{numFmtId:0,fontId:0,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:1,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:0,fontId:3,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:0,fillId:0,borderId:0,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:0,fillId:3,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1},{numFmtId:164,fontId:2,fillId:2,borderId:1,applyFont:1,applyFill:1,applyBorder:1,applyNumberFormat:1}];
+  // workbook.xml
+  let wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr codeName="ThisWorkbook"/><sheets>';
+  sheets.forEach((s,i)=>{wb+=`<sheet name="${escapeXml(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`;});
+  wb+='</sheets></workbook>';
+  // styles.xml
+  let sx='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts>';
+  fonts.forEach(f=>{sx+='<font>';if(f.sz)sx+=`<sz val="${f.sz}"/>`;if(f.name)sx+=`<name val="${f.name}"/><charset val="0"/><family val="2"/>`;if(f.color)sx+=`<color rgb="${f.color}"/>`;if(f.bold)sx+='<b/>';sx+='</font>';});sx+='</fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>';
+  fills.forEach(f=>{if(f.patternType==='none')return;sx+='<fill><patternFill patternType="solid"><fgColor rgb="'+f.fgColor+'"/></patternFill></fill>';});sx+='</fills><borders>';
+  borders.forEach(b=>{sx+='<border>';if(b.top){sx+=`<top style="${b.top}"><color rgb="${b.color}"/></top><bottom style="${b.bottom}"><color rgb="${b.color}"/></bottom><left style="${b.left}"><color rgb="${b.color}"/></left><right style="${b.right}"><color rgb="${b.color}"/></right>`;}sx+='</border>';});sx+='</borders><cellStyleXfs><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs>';
+  cellXfs.forEach(x=>{sx+=`<xf xfId="0" numFmtId="${x.numFmtId}" fontId="${x.fontId}" fillId="${x.fillId}" borderId="${x.borderId}" applyFont="${x.applyFont}" applyFill="${x.applyFill}" applyBorder="${x.applyBorder}" applyNumberFormat="${x.applyNumberFormat}"/>`;});sx+='</cellXfs><cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/></styleSheet>';
+  // Build each worksheet (populates SST)
+  const sheetFiles=sheets.map((sheet,si)=>{
+    let colsXml='';
+    if(sheet.colWidths){colsXml='<cols>';sheet.colWidths.forEach((w,i)=>{colsXml+=`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`;});colsXml+='</cols>';}
+    let ws='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+colsXml+'<sheetData>';
+    sheet.rows.forEach((row,r)=>{const rowStyles=sheet.styles?sheet.styles[r]:[];const spans=row.length>0?`1:${row.length}`:'1:1';ws+=`<row r="${r+1}" spans="${spans}">`;
+      row.forEach((cell,c)=>{const styleIdx=rowStyles[c]?.style??0;const ref=cellRef(r,c);let cellXml=`<c r="${ref}" s="${styleIdx}"`;
+        if(typeof cell==='number'&&isFinite(cell)){cellXml+=' t="n">';cellXml+=`<v>${cell}</v>`;}else{cellXml+=' t="s">';cellXml+=`<v>${sstIndex(cell)}</v>`;}cellXml+='</c>';ws+=cellXml;});
+      ws+='</row>';});
+    ws+='</sheetData></worksheet>';return ws;});
+  // sharedStrings.xml
+  let ss='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="'+sst.length+'" uniqueCount="'+sst.length+'">';sst.forEach(v=>{ss+=`<si><t>${v}</t></si>`;});ss+='</sst>';
+  // [Content_Types].xml
+  let ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>';
+  sheets.forEach((_,i)=>{ct+=`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`;});ct+='</Types>';
+  // _rels/.rels
+  let rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>';
+  // xl/_rels/workbook.xml.rels
+  let wbRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+  sheets.forEach((_,i)=>{wbRels+=`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`;});
+  wbRels+=`<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${sheets.length+2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`;
+  // Core properties
+  const now=new Date().toISOString();let core='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>CargoFlow Export</dc:title><dc:creator>CargoFlow</dc:creator><cp:lastModifiedBy>CargoFlow</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">'+now+'</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">'+now+'</dcterms:modified></cp:coreProperties>';
+  // App properties
+  let app='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>CargoFlow</Application><AppVersion>1.0</AppVersion></Properties>';
+  // Build ZIP using JSZip (loaded from lib/jszip.min.js)
+  if(!globalThis.JSZip){throw new Error('JSZip library not loaded');}
+  const zip=new JSZip();
+  zip.file('[Content_Types].xml',ct);zip.file('_rels/.rels',rels);zip.file('xl/workbook.xml',wb);zip.file('xl/styles.xml',sx);zip.file('xl/sharedStrings.xml',ss);zip.file('xl/_rels/workbook.xml.rels',wbRels);zip.file('docProps/core.xml',core);zip.file('docProps/app.xml',app);
+  sheetFiles.forEach((content,i)=>{zip.file(`xl/worksheets/sheet${i+1}.xml`,content);});
+  return zip.generateAsync({type:'uint8array',compression:'STORE'});
+}
+
+// Style index constants for readability
+const STYLE={TITLE:1,HEADER:2,SECTION:3,NUMBER:4,TOTAL:5,HEADER_NUM:6,DEFAULT:0};
+
+async function exportExcel(d){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
-    const wb=XLSX.utils.book_new()
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const co=db.company
     const type=DOCS[d.type]?.title||d.type
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([`${co.phone||''} ${co.email||''}`.trim()])
-    if(co.ntn) rows.push([`NTN: ${co.ntn}`])
-    rows.push([])
-    rows.push([type.toUpperCase()])
-    rows.push([`Ref: ${d.number||''}`])
-    rows.push([`Date: ${d.date||''}`])
-    rows.push([`Currency: ${d.currency||'USD'}`])
-    rows.push([])
-    rows.push(['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'])
+    const styles=[]
+    let r=0
+    rows[r]=[co.name]; styles[r]=[{style:STYLE.TITLE}]; r++
+    rows[r]=[co.address||'']; styles[r]=[{style:STYLE.DEFAULT}]; r++
+    rows[r]=[`${co.phone||''} ${co.email||''}`.trim()]; styles[r]=[{style:STYLE.DEFAULT}]; r++
+    if(co.ntn){rows[r]=[`NTN: ${co.ntn}`]; styles[r]=[{style:STYLE.DEFAULT}]; r++}
+    rows[r]=[]; styles[r]=[]; r++
+    rows[r]=[type.toUpperCase()]; styles[r]=[{style:STYLE.TITLE}]; r++
+    rows[r]=[`Ref: ${d.number||''}`]; styles[r]=[{style:STYLE.SECTION}]; r++
+    rows[r]=[`Date: ${d.date||''}`]; styles[r]=[{style:STYLE.SECTION}]; r++
+    rows[r]=[`Currency: ${d.currency||'USD'}`]; styles[r]=[{style:STYLE.SECTION}]; r++
+    rows[r]=[]; styles[r]=[]; r++
+    rows[r]=['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.SECTION},{style:STYLE.SECTION}]; r++
     const shipper=db.parties.find(x=>x.id===d.shipper)
     const consignee=db.parties.find(x=>x.id===d.consignee)
     const notify=db.parties.find(x=>x.id===d.notify)
     const sp=shipper?`${shipper.name}\n${shipper.address||''}\n${shipper.city||''} ${shipper.country||''}\n${shipper.phone||''}\n${shipper.email||''}\n${shipper.tax?'Tax/NTN: '+shipper.tax:''}`:d.manualShipper||'—'
     const cn=consignee?`${consignee.name}\n${consignee.address||''}\n${consignee.city||''} ${consignee.country||''}\n${consignee.phone||''}\n${consignee.email||''}\n${consignee.tax?'Tax/NTN: '+consignee.tax:''}`:d.manualConsignee||'—'
     const np=notify?`${notify.name}\n${notify.address||''}\n${notify.city||''} ${notify.country||''}\n${notify.phone||''}\n${notify.email||''}\n${notify.tax?'Tax/NTN: '+notify.tax:''}`:d.manualNotify||'—'
-    rows.push([sp, cn, np])
-    rows.push([])
+    rows[r]=[sp, cn, np]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]; r++
+    rows[r]=[]; styles[r]=[]; r++
     const refData=[['Shipment reference',d.reference],['Vessel / voyage',`${d.vessel||''} ${d.voyage||''}`.trim()],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',`${d.etd||''} / ${d.eta||''}`.trim()],['BL / booking',d.blNo],['Container / type',`${d.container||''} ${d.containerType||''}`.trim()],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',`${d.grossWeight||''} / ${d.netWeight||''}`.trim()],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1])
-    refData.forEach(r=>rows.push(r))
-    rows.push([])
+    refData.forEach(([label,val])=>{rows[r]=[label,val]; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++;})
+    rows[r]=[]; styles[r]=[]; r++
     if((d.lines||[]).length){
-      rows.push(['#','Description of goods','HS code','Qty','Unit','Unit price','Gross KG','Packages','Amount'])
+      rows[r]=['#','Description of goods','HS code','Qty','Unit','Unit price','Gross KG','Packages','Amount']; styles[r]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; r++
       d.lines.forEach((l,i)=>{
-        rows.push([i+1,l.description,l.hs,N(l.qty),l.unit,N(l.unitPrice),N(l.weight),N(l.packages),N(l.qty)*N(l.unitPrice)])
+        rows[r]=[i+1,l.description,l.hs,N(l.qty),l.unit,N(l.unitPrice),N(l.weight),N(l.packages),N(l.qty)*N(l.unitPrice)]
+        styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER}]
+        r++
       })
       const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
-      rows.push(['','','','','','Total','','',total])
+      rows[r]=['','','','','','Total','','',total]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.HEADER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.TOTAL}]; r++
     }
-    rows.push([])
-    rows.push(['Terms & Remarks',d.remarks||''])
-    rows.push(['Payment terms',d.payment||''])
-    rows.push(['Country of origin',d.currency||'Pakistan'])
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:6},{wch:40},{wch:15},{wch:10},{wch:10},{wch:12},{wch:10},{wch:10},{wch:15}]
-    const numCols=[3,5,6,7,8]
-    numCols.forEach(c=>{for(let r=12;r<12+(d.lines||[]).length+1;r++){const cell=XLSX.utils.encode_cell({r,c});if(ws[cell])ws[cell].z='#,##0.00'}})
-    XLSX.utils.book_append_sheet(wb,ws,type.slice(0,31))
+    rows[r]=[]; styles[r]=[]; r++
+    rows[r]=['Terms & Remarks',d.remarks||'']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
+    rows[r]=['Payment terms',d.payment||'']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
+    rows[r]=['Country of origin',d.currency||'Pakistan']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
+    const buf=await buildStyledXLSX([{name:type.slice(0,31),rows,styles,colWidths:[6,40,15,10,10,12,10,10,15]}])
     const filename=(d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx'
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download(filename,new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    download(filename,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
@@ -130,12 +189,20 @@ async function exportPDF(d){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2192/g,'->').replace(/\u00A0/g,' ').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const fit=(text,maxW,size=7)=>{text=sane(text);if(font.widthOfTextAtSize(text,size)<=maxW)return text;for(let i=text.length;i>0;i--){const t=text.slice(0,i)+'…';if(font.widthOfTextAtSize(t,size)<=maxW)return t}return '…'}
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     if(co.phone||co.email) drawText(`${co.phone||''} ${co.email||''}`.trim(),margin,y,9);y-=12
     if(co.ntn) {drawText(`NTN: ${co.ntn}`,margin,y,9);y-=12}
     y-=8
-    drawText(type.toUpperCase(),width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=18
+    const tTitle=type.toUpperCase()
+    const tTitleW=fontBold.widthOfTextAtSize(tTitle,14)
+    drawText(tTitle,(width-tTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=18
     drawText(`Ref: ${d.number||''}`,width-margin-100,y,9);y-=12
     drawText(`Date: ${d.date||''}`,width-margin-100,y,9);y-=12
     drawText(`Currency: ${d.currency||'USD'}`,width-margin-100,y,9);y-=20
@@ -225,11 +292,19 @@ async function exportFreightPdf(){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const co=db.company
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     if(co.phone||co.email) drawText(`${co.phone||''} ${co.email||''}`.trim(),margin,y,9);y-=12
     y-=8
-    drawText('FREIGHT & LANDED COST CALCULATOR',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const fTitle='FREIGHT & LANDED COST CALCULATOR'
+    const fTitleW=fontBold.widthOfTextAtSize(fTitle,14)
+    drawText(fTitle,(width-fTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=24
     const cellH=16
     const col1W=180, col2W=width-2*margin-col1W
     const fields=[
@@ -288,60 +363,45 @@ async function exportFreightPdf(){
   }
 }
 
-function exportFreightExcel(){
+async function exportFreightExcel(){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const form=$('#freightForm'); if(!form)return
     const f=formData(form)
-    const wb=XLSX.utils.book_new()
     const co=db.company
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([`${co.phone||''} ${co.email||''}`.trim()])
-    if(co.ntn) rows.push([`NTN: ${co.ntn}`])
-    rows.push([])
-    rows.push(['FREIGHT & LANDED COST CALCULATOR'])
-    rows.push([])
+    const styles=[]
+    let r=0
+    rows[r]=[co.name]; styles[r]=[{style:STYLE.TITLE}]; r++
+    rows[r]=[co.address||'']; styles[r]=[{style:STYLE.DEFAULT}]; r++
+    rows[r]=[`${co.phone||''} ${co.email||''}`.trim()]; styles[r]=[{style:STYLE.DEFAULT}]; r++
+    if(co.ntn){rows[r]=[`NTN: ${co.ntn}`]; styles[r]=[{style:STYLE.DEFAULT}]; r++}
+    rows[r]=[]; styles[r]=[]; r++
+    rows[r]=['FREIGHT & LANDED COST CALCULATOR']; styles[r]=[{style:STYLE.TITLE}]; r++
+    rows[r]=[]; styles[r]=[]; r++
     const fields=[
-      ['Cost currency',f.costCurrency],
-      ['Report currency',f.reportCurrency],
-      ['Goods value',N(f.goodsValue)],
-      ['Ocean / air freight',N(f.ocean)],
-      ['Inland transport',N(f.inland)],
-      ['Terminal / local charges',N(f.local)],
-      ['Insurance',N(f.insurance)],
-      ['Other charges',N(f.other)],
-      ['Customs duty %',N(f.dutyPct)],
-      ['Tax % (illustrative)',N(f.taxPct)],
-      ['Total units',N(f.qty)],
-      ['Target margin %',N(f.margin)],
-      ['FX rate (1 cost = report)',N(f.fxRate)],
-      ['Rate source',f.rateSource]
+      ['Cost currency',f.costCurrency],['Report currency',f.reportCurrency],
+      ['Goods value',N(f.goodsValue)],['Ocean / air freight',N(f.ocean)],
+      ['Inland transport',N(f.inland)],['Terminal / local charges',N(f.local)],
+      ['Insurance',N(f.insurance)],['Other charges',N(f.other)],
+      ['Customs duty %',N(f.dutyPct)],['Tax % (illustrative)',N(f.taxPct)],
+      ['Total units',N(f.qty)],['Target margin %',N(f.margin)],
+      ['FX rate (1 cost = report)',N(f.fxRate)],['Rate source',f.rateSource]
     ]
-    fields.forEach(([label,val])=>rows.push([label,val]))
-    rows.push([])
+    fields.forEach(([label,val])=>{rows[r]=[label,val]; styles[r]=[{style:STYLE.SECTION},{style:typeof val==='number'?STYLE.NUMBER:STYLE.DEFAULT}]; r++;})
+    rows[r]=[]; styles[r]=[]; r++
     const base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,marginPct=N(f.margin),selling=marginPct<100?unit/(1-marginPct/100):0
     const results=[
-      ['Goods value',base,f.costCurrency],
-      ['Freight & other costs',ship,f.costCurrency],
-      ['Estimated duty',duty,f.costCurrency],
-      ['Illustrative tax',tax,f.costCurrency],
-      ['Total landed cost (cost currency)',total,f.costCurrency],
-      ['Converted total',converted,f.reportCurrency],
-      ['Landed cost per unit',unit,f.reportCurrency],
-      ['Selling price per unit at '+marginPct+'% margin',selling,f.reportCurrency]
+      ['Goods value',base,f.costCurrency],['Freight & other costs',ship,f.costCurrency],
+      ['Estimated duty',duty,f.costCurrency],['Illustrative tax',tax,f.costCurrency],
+      ['Total landed cost (cost currency)',total,f.costCurrency],['Converted total',converted,f.reportCurrency],
+      ['Landed cost per unit',unit,f.reportCurrency],['Selling price per unit at '+marginPct+'% margin',selling,f.reportCurrency]
     ]
-    rows.push(['RESULTS','',''])
-    rows.push(['Item','Value','Currency'])
-    results.forEach(r=>rows.push(r))
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:40},{wch:25},{wch:15}]
-    const numRows=[2,4,5,6,7,8,9,10,12,13]
-    numRows.forEach(r=>{const cell=XLSX.utils.encode_cell({r,c:1});if(ws[cell])ws[cell].z='#,##0.00'})
-    XLSX.utils.book_append_sheet(wb,ws,'Freight Calc')
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download('freight-calculation-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    rows[r]=['RESULTS','','']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]; r++
+    rows[r]=['Item','Value','Currency']; styles[r]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; r++
+    results.forEach(([item,val,curr])=>{rows[r]=[item,val,curr]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT}]; r++;})
+    const buf=await buildStyledXLSX([{name:'Freight Calc',rows,styles,colWidths:[40,25,15]}])
+    download('freight-calculation-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
@@ -367,10 +427,18 @@ async function exportFxPdf(){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const co=db.company
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     y-=8
-    drawText('CURRENCY CONVERSION',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const ccTitle='CURRENCY CONVERSION'
+    const ccTitleW=fontBold.widthOfTextAtSize(ccTitle,14)
+    drawText(ccTitle,(width-ccTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=24
     const cellH=16
     const col1W=180, col2W=width-2*margin-col1W
     const fields=[
@@ -401,39 +469,30 @@ async function exportFxPdf(){
   }
 }
 
-function exportFxExcel(){
+async function exportFxExcel(){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value)
     const r=fxNow?.base===from&&fxNow?.quote===to?fxNow:db.rates[from+'-'+to]
     if(!r){toast('No rate available for this pair');return}
-    const wb=XLSX.utils.book_new()
     const co=db.company
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([])
-    rows.push(['CURRENCY CONVERSION'])
-    rows.push([])
+    const styles=[]
+    let i=0
+    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
+    rows[i]=[]; styles[i]=[]; i++
+    rows[i]=['CURRENCY CONVERSION']; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=[]; styles[i]=[]; i++
     const fields=[
-      ['From currency',from],
-      ['To currency',to],
-      ['Amount',amount],
-      ['Exchange rate',r.rate],
-      ['Rate date',r.date],
-      ['Rate source',r.source+(r.offline?' · Offline fallback':'')],
+      ['From currency',from],['To currency',to],
+      ['Amount',amount],['Exchange rate',r.rate],
+      ['Rate date',r.date],['Rate source',r.source+(r.offline?' · Offline fallback':'')],
       ['Converted amount',amount*r.rate,to]
     ]
-    fields.forEach(r=>rows.push(r))
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:40},{wch:25},{wch:10}]
-    const cell=XLSX.utils.encode_cell({r:4,c:1})
-    if(ws[cell])ws[cell].z='#,##0.00'
-    const cell2=XLSX.utils.encode_cell({r:10,c:1})
-    if(ws[cell2])ws[cell2].z='#,##0.000000'
-    XLSX.utils.book_append_sheet(wb,ws,'FX Conversion')
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download('fx-conversion-'+from+'-'+to+'-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    fields.forEach((rowData)=>{rows[i]=rowData; styles[i]=rowData.map((v,j)=>({style:j===1&&typeof v==='number'?STYLE.NUMBER:STYLE.DEFAULT})); i++;})
+    const buf=await buildStyledXLSX([{name:'FX Conversion',rows,styles,colWidths:[40,25,10]}])
+    download('fx-conversion-'+from+'-'+to+'-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
@@ -456,10 +515,18 @@ async function exportProductsPdf(){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const co=db.company
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     y-=8
-    drawText('PRODUCT LIBRARY',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const plTitle='PRODUCT LIBRARY'
+    const plTitleW=fontBold.widthOfTextAtSize(plTitle,14)
+    drawText(plTitle,(width-plTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=24
     const cellH=14
     const colWidths=[60,180,60,40,60,80]
     const colStarts=[margin]
@@ -483,29 +550,25 @@ async function exportProductsPdf(){
   }
 }
 
-function exportProductsExcel(){
+async function exportProductsExcel(){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
-    const wb=XLSX.utils.book_new()
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const co=db.company
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([])
-    rows.push(['PRODUCT LIBRARY'])
-    rows.push(['#','Description','HS/PCT','Unit','Price','Currency','Notes'])
+    const styles=[]
+    let i=0
+    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
+    rows[i]=[]; styles[i]=[]; i++
+    rows[i]=['PRODUCT LIBRARY']; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=['#','Description','HS/PCT','Unit','Price','Currency','Notes']; styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
     db.products.forEach((p,idx)=>{
-      rows.push([idx+1,p.description,p.hs||'',p.unit||'PCS',N(p.price),p.currency||'USD',p.notes||''])
+      rows[i]=[idx+1,p.description,p.hs||'',p.unit||'PCS',N(p.price),p.currency||'USD',p.notes||'']
+      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
+      i++
     })
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:6},{wch:50},{wch:15},{wch:10},{wch:15},{wch:10},{wch:30}]
-    for(let r=5;r<5+db.products.length;r++){
-      const cell=XLSX.utils.encode_cell({r,c:4})
-      if(ws[cell])ws[cell].z='#,##0.00'
-    }
-    XLSX.utils.book_append_sheet(wb,ws,'Products')
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download('product-library-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    const buf=await buildStyledXLSX([{name:'Products',rows,styles,colWidths:[6,50,15,10,15,10,30]}])
+    download('product-library-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
@@ -528,10 +591,18 @@ async function exportPartiesPdf(){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const co=db.company
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     y-=8
-    drawText('PARTY DIRECTORY',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const ptyTitle='PARTY DIRECTORY'
+    const ptyTitleW=fontBold.widthOfTextAtSize(ptyTitle,14)
+    drawText(ptyTitle,(width-ptyTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=24
     const cellH=14
     const colWidths=[60,180,60,90,80,80]
     const colStarts=[margin]
@@ -555,25 +626,25 @@ async function exportPartiesPdf(){
   }
 }
 
-function exportPartiesExcel(){
+async function exportPartiesExcel(){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
-    const wb=XLSX.utils.book_new()
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const co=db.company
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([])
-    rows.push(['PARTY DIRECTORY'])
-    rows.push(['#','Company','Role','Address','City','Country','Contact','Phone','Email','Tax/NTN','Notes'])
+    const styles=[]
+    let i=0
+    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
+    rows[i]=[]; styles[i]=[]; i++
+    rows[i]=['PARTY DIRECTORY']; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=['#','Company','Role','Address','City','Country','Contact','Phone','Email','Tax/NTN','Notes']; styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
     db.parties.forEach((p,idx)=>{
-      rows.push([idx+1,p.name,p.role||'Any',p.address||'',p.city||'',p.country||'',p.contact||'',p.phone||'',p.email||'',p.tax||'',p.notes||''])
+      rows[i]=[idx+1,p.name,p.role||'Any',p.address||'',p.city||'',p.country||'',p.contact||'',p.phone||'',p.email||'',p.tax||'',p.notes||'']
+      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
+      i++
     })
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:6},{wch:35},{wch:15},{wch:35},{wch:15},{wch:15},{wch:20},{wch:18},{wch:25},{wch:18},{wch:30}]
-    XLSX.utils.book_append_sheet(wb,ws,'Parties')
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download('party-directory-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    const buf=await buildStyledXLSX([{name:'Parties',rows,styles,colWidths:[6,35,15,35,15,15,20,18,25,18,30]}])
+    download('party-directory-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
@@ -596,10 +667,18 @@ async function exportShipmentsPdf(){
     const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
     const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
     const co=db.company
-    drawText(co.name,margin,y,14,true);y-=18
-    if(co.address) drawText(co.address,margin,y,9);y-=12
+    const coTitle=co.name
+    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
+    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
+    if(co.address) {
+        const coAddr=co.address
+        const coAddrW=font.widthOfTextAtSize(coAddr,9)
+        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
+    }
     y-=8
-    drawText('SHIPMENT REGISTER',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const shTitle='SHIPMENT REGISTER'
+    const shTitleW=fontBold.widthOfTextAtSize(shTitle,14)
+    drawText(shTitle,(width-shTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=24
     const cellH=14
     const colWidths=[60,100,120,80,70,80]
     const colStarts=[margin]
@@ -623,34 +702,29 @@ async function exportShipmentsPdf(){
   }
 }
 
-function exportShipmentsExcel(){
+async function exportShipmentsExcel(){
   try{
-    if(!globalThis.XLSX){toast('Excel library not loaded');return}
-    const wb=XLSX.utils.book_new()
+    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
     const co=db.company
     const rows=[]
-    rows.push([co.name])
-    rows.push([co.address||''])
-    rows.push([])
-    rows.push(['SHIPMENT REGISTER'])
-    rows.push(['#','Reference','Vessel','Voyage','POL','POD','ETD','ETA','Status','Container','Shipper','Consignee','Notify','Container Type','Gross KG','Net KG','Packages','Goods','Notes'])
+    const styles=[]
+    let i=0
+    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
+    rows[i]=[]; styles[i]=[]; i++
+    rows[i]=['SHIPMENT REGISTER']; styles[i]=[{style:STYLE.TITLE}]; i++
+    rows[i]=['#','Reference','Vessel','Voyage','POL','POD','ETD','ETA','Status','Container','Shipper','Consignee','Notify','Container Type','Gross KG','Net KG','Packages','Goods','Notes'];
+    styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
     db.shipments.slice().reverse().forEach((s,idx)=>{
       const shipper=db.parties.find(x=>x.id===s.shipper)?.name||''
       const consignee=db.parties.find(x=>x.id===s.consignee)?.name||''
       const notify=db.parties.find(x=>x.id===s.notify)?.name||''
-      rows.push([idx+1,s.ref||'',s.vessel||'',s.voyage||'',s.pol||'',s.pod||'',s.etd||'',s.eta||'',s.status||'Planning',s.container||'',shipper,consignee,notify,s.containerType||'',N(s.grossWeight),N(s.netWeight),N(s.packages),s.goods||'',s.notes||''])
+      rows[i]=[idx+1,s.ref||'',s.vessel||'',s.voyage||'',s.pol||'',s.pod||'',s.etd||'',s.eta||'',s.status||'Planning',s.container||'',shipper,consignee,notify,s.containerType||'',N(s.grossWeight),N(s.netWeight),N(s.packages),s.goods||'',s.notes||'']
+      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
+      i++
     })
-    const ws=XLSX.utils.aoa_to_sheet(rows)
-    ws['!cols']=[{wch:6},{wch:18},{wch:20},{wch:15},{wch:15},{wch:15},{wch:12},{wch:12},{wch:12},{wch:18},{wch:25},{wch:25},{wch:25},{wch:15},{wch:12},{wch:12},{wch:10},{wch:30},{wch:30}]
-    for(let r=5;r<5+db.shipments.length;r++){
-      const c1=XLSX.utils.encode_cell({r,c:14})
-      if(ws[c1])ws[c1].z='#,##0.00'
-      const c2=XLSX.utils.encode_cell({r,c:15})
-      if(ws[c2])ws[c2].z='#,##0.00'
-    }
-    XLSX.utils.book_append_sheet(wb,ws,'Shipments')
-    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
-    download('shipment-register-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    const buf=await buildStyledXLSX([{name:'Shipments',rows,styles,colWidths:[6,18,20,15,15,15,12,12,12,18,25,25,25,15,12,12,10,30,30]}])
+    download('shipment-register-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     toast('Excel exported')
   }catch(e){
     console.error(e)
