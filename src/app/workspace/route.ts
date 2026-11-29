@@ -6,6 +6,7 @@ import { getActiveSubscription, getAuthContext, isAdminRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+// cache-bust: 20261129-4
 
 export async function GET(request: NextRequest) {
   const context = await getAuthContext();
