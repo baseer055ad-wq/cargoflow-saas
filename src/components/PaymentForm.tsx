@@ -93,6 +93,12 @@ export function PaymentForm({
           {receiptName ? `Selected: ${receiptName}` : `Amount to verify: ${amountLabel}. A screenshot alone is not treated as proof — we check the receiving account.`}
         </span>
       </div>
+      <div className="form-field span2">
+        <p style={{ margin: "8px 0 0", fontSize: 13, color: "#334155" }}>
+          Need help? <a href="https://wa.me/923202089445" target="_blank" rel="noopener" style={{ color: "#2563eb" }}>WhatsApp: 0320 2089445</a> or email{' '}
+          <a href="mailto:baseer.055.ad@iqra.edu.pk" style={{ color: "#2563eb" }}>baseer.055.ad@iqra.edu.pk</a>
+        </p>
+      </div>
       {error ? (
         <div className="form-field span2">
           <div className="alert error" style={{ margin: 0 }}>

@@ -29,11 +29,11 @@ function dashboard(){return `${title('Welcome to CargoFlow','Your complete Pakis
 <div class="stats"><div class="stat"><div><div class="stat-label">Saved parties</div><h3>${db.parties.length}</h3><small>Shippers, buyers & agents</small></div><div class="stat-icon">♧</div></div><div class="stat"><div><div class="stat-label">Shipments</div><h3>${db.shipments.length}</h3><small>Tracked in workspace</small></div><div class="stat-icon">▤</div></div><div class="stat"><div><div class="stat-label">Documents</div><h3>${db.documents.length}</h3><small>Saved drafts and records</small></div><div class="stat-icon">▣</div></div><div class="stat"><div><div class="stat-label">Saved products</div><h3>${db.products.length}</h3><small>Reusable goods details</small></div><div class="stat-icon">⬡</div></div></div>
 <div class="section-head" id="moduleAnchor"><h2>Documents & tools</h2><span class="muted">Select a tool to start working</span></div><div class="module-grid">${modules.map(([t,d,icon,p])=>`<button class="module" data-act="module" data-target="${p}"><div class="module-icon">${icon}</div><h3>${t}</h3><p>${d}</p></button>`).join('')}</div><div class="section-head"><h2>Recent documents</h2><button class="link-btn" data-page="documents">View all →</button></div>${card('',recent().length?tableDocs(recent()):empty('Nothing saved yet','Your recently saved invoices, BLs and other documents will appear here.'))}<div class="hint warning">Your business records are saved to your private CargoFlow account and sync across your devices. Export a backup regularly from Settings. Avoid entering sensitive personal or banking information on shared computers.</div>`}
 function partySelectOptions(role,current=''){return [['','— Select a saved party —'],...db.parties.map(p=>[p.id,`${p.name} · ${p.country||'No country'}`])];}
-function parties(){return `${title('Party directory','Save companies once and reuse them in any document.',button('＋ Add party','newParty'))}${card('Saved companies',db.parties.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Country</th><th>Roles</th><th>Email / Phone</th><th>Action</th></tr></thead><tbody>${db.parties.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="soft">${esc(p.address)}</span></td><td>${esc(p.country||'—')}</td><td><span class="chip blue">${esc(p.role||'Any')}</span></td><td>${esc(p.email||'—')}<br>${esc(p.phone||'')}</td><td>${button('Edit','editParty','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteParty','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No saved parties','Add a shipper, consignee or notify party to enable document auto-fill.'))}<div class="hint">A company may be selected as shipper, consignee or notify party regardless of its suggested role. All saved contact details will fill automatically.</div>`}
+function parties(){return `${title('Party directory','Save companies once and reuse them in any document.',button('＋ Add party','newParty'))}${button('Export PDF','exportPartiesPdf','outline')}${button('Export Excel','exportPartiesExcel','outline')}${button('Export CSV','exportParties','outline')}${card('Saved companies',db.parties.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Country</th><th>Roles</th><th>Email / Phone</th><th>Action</th></tr></thead><tbody>${db.parties.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="soft">${esc(p.address)}</span></td><td>${esc(p.country||'—')}</td><td><span class="chip blue">${esc(p.role||'Any')}</span></td><td>${esc(p.email||'—')}<br>${esc(p.phone||'')}</td><td>${button('Edit','editParty','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteParty','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No saved parties','Add a shipper, consignee or notify party to enable document auto-fill.'))}<div class="hint">A company may be selected as shipper, consignee or notify party regardless of its suggested role. All saved contact details will fill automatically.</div>`}
 function partyForm(){let p=db.parties.find(x=>x.id===editId)||{};return `${title(p.id?'Edit party':'Add a new party','Save full company information for automatic reuse.',button('← Back','goParties','outline'))}<form class="form-panel card" id="partyForm"><div class="form-grid">${field('Legal company name *','name',p.name,'text','required')}${sel('Default role','role',['Any','Shipper','Consignee','Notify party','Shipping agent','Supplier','Buyer'],p.role||'Any')}${area('Full address','address',p.address,'span2')}${field('Country','country',p.country||'Pakistan')}${field('City / province','city',p.city)}${field('Contact person','contact',p.contact)}${field('Telephone / WhatsApp','phone',p.phone)}${field('Email','email',p.email,'email')}${field('Tax / NTN / registration','tax',p.tax)}${area('Internal notes','notes',p.notes,'span2')}</div><div class="form-actions">${button('Save party','saveParty')}${button('Cancel','goParties','outline')}</div></form>`}
-function products(){return `${title('Product library','Build a reusable catalog of descriptions, HS codes and units.',button('＋ Add product','newProduct'))}${card('Saved goods',db.products.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Goods description</th><th>HS / PCT code</th><th>Unit</th><th>Default price</th><th>Actions</th></tr></thead><tbody>${db.products.map(p=>`<tr><td><b>${esc(p.description)}</b></td><td>${esc(p.hs||'—')}</td><td>${esc(p.unit||'PCS')}</td><td>${money(p.price,p.currency||'USD')}</td><td>${button('Edit','editProduct','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteProduct','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No products saved yet','Create goods descriptions to reuse with a single selection.'))}`}
+function products(){return `${title('Product library','Build a reusable catalog of descriptions, HS codes and units.',button('＋ Add product','newProduct'))}${button('Export PDF','exportProductsPdf','outline')}${button('Export Excel','exportProductsExcel','outline')}${card('Saved goods',db.products.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Goods description</th><th>HS / PCT code</th><th>Unit</th><th>Default price</th><th>Actions</th></tr></thead><tbody>${db.products.map(p=>`<tr><td><b>${esc(p.description)}</b></td><td>${esc(p.hs||'—')}</td><td>${esc(p.unit||'PCS')}</td><td>${money(p.price,p.currency||'USD')}</td><td>${button('Edit','editProduct','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteProduct','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No products saved yet','Create goods descriptions to reuse with a single selection.'))}`}
 function productForm(){let p=db.products.find(x=>x.id===editId)||{};return `${title(p.id?'Edit product':'Add product','Reuse descriptions in invoices, BLs and packing lists.',button('← Back','goProducts','outline'))}<form class="card form-panel" id="productForm"><div class="form-grid">${area('Description of goods *','description',p.description,'span2')}${field('HS / PCT code','hs',p.hs)}${sel('Unit','unit',['PCS','KG','MT','TON','SET','CTN','BOX','CBM','L','M','ROLL','BAG'],p.unit||'PCS')}${field('Default unit price','price',p.price||0,'number','step="0.0001" min="0"')}${currencySel('currency',p.currency||'USD')}${area('Notes / specification','notes',p.notes,'span2')}</div><div class="form-actions">${button('Save product','saveProduct')}${button('Cancel','goProducts','outline')}</div></form>`}
-function shipments(){return `${title('Shipments','Link documents and parties to each shipment.',button('＋ New shipment','newShipment'))}${card('Shipment register',db.shipments.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Reference</th><th>Vessel / voyage</th><th>POL → POD</th><th>ETD / ETA</th><th>Status</th><th>Actions</th></tr></thead><tbody>${db.shipments.slice().reverse().map(s=>`<tr><td><b>${esc(s.ref||'Untitled')}</b><br><span class="soft">${esc(s.container||'')}</span></td><td>${esc(s.vessel||'—')} / ${esc(s.voyage||'—')}</td><td>${esc(s.pol||'—')} → ${esc(s.pod||'—')}</td><td>${esc(s.etd||'—')} / ${esc(s.eta||'—')}</td><td><span class="chip">${esc(s.status||'Planning')}</span></td><td>${button('Edit','editShipment','outline sm',`data-id="${s.id}"`)} ${button('Use for invoice','shipToDoc','ghost sm',`data-id="${s.id}"`)} ${button('Delete','deleteShipment','danger sm',`data-id="${s.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No shipments yet','Create a shipment record to reuse vessel, container, port, party and date fields.'))}`}
+function shipments(){return `${title('Shipments','Link documents and parties to each shipment.',button('＋ New shipment','newShipment'))}${button('Export PDF','exportShipmentsPdf','outline')}${button('Export Excel','exportShipmentsExcel','outline')}${card('Shipment register',db.shipments.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Reference</th><th>Vessel / voyage</th><th>POL → POD</th><th>ETD / ETA</th><th>Status</th><th>Actions</th></tr></thead><tbody>${db.shipments.slice().reverse().map(s=>`<tr><td><b>${esc(s.ref||'Untitled')}</b><br><span class="soft">${esc(s.container||'')}</span></td><td>${esc(s.vessel||'—')} / ${esc(s.voyage||'—')}</td><td>${esc(s.pol||'—')} → ${esc(s.pod||'—')}</td><td>${esc(s.etd||'—')} / ${esc(s.eta||'—')}</td><td><span class="chip">${esc(s.status||'Planning')}</span></td><td>${button('Edit','editShipment','outline sm',`data-id="${s.id}"`)} ${button('Use for invoice','shipToDoc','ghost sm',`data-id="${s.id}"`)} ${button('Delete','deleteShipment','danger sm',`data-id="${s.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No shipments yet','Create a shipment record to reuse vessel, container, port, party and date fields.'))}`}
 function shipmentsOpts(cur=''){return [['','— Optional: choose shipment —'],...db.shipments.map(s=>[s.id,(s.ref||'Shipment')+' · '+(s.vessel||'No vessel')])]}
 function shipmentForm(){let s=db.shipments.find(x=>x.id===editId)||{};return `${title(s.id?'Edit shipment':'Create shipment','Keep vessel, ports, ETD, ETA and container details together.',button('← Back','goShipments','outline'))}<form class="card form-panel" id="shipmentForm"><div class="form-grid three">${field('Shipment reference *','ref',s.ref||'SHIP-'+String(db.shipments.length+1).padStart(4,'0'),'text','required')}${sel('Status','status',['Planning','Booked','In transit','Arrived','Cleared','Delivered'],s.status||'Planning')}${field('BL / booking number','blNo',s.blNo)}${sel('Shipper','shipper',partySelectOptions(),s.shipper)}${sel('Consignee','consignee',partySelectOptions(),s.consignee)}${sel('Notify party','notify',partySelectOptions(),s.notify)}${field('Vessel name','vessel',s.vessel)}${field('Voyage number','voyage',s.voyage)}${field('Shipping line / agent','shippingLine',s.shippingLine)}${field('Port of loading (POL)','pol',s.pol)}${field('Port of discharge (POD)','pod',s.pod)}${field('Place of delivery','delivery',s.delivery)}${field('ETD','etd',s.etd,'date')}${field('ETA','eta',s.eta,'date')}${field('Booking date','bookingDate',s.bookingDate,'date')}${field('Container number(s)','container',s.container)}${field('Seal number(s)','seal',s.seal)}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Breakbulk','Other'],s.containerType||'20GP')}${field('Gross weight (KG)','grossWeight',s.grossWeight,'number','min="0" step="0.001"')}${field('Net weight (KG)','netWeight',s.netWeight,'number','min="0" step="0.001"')}${field('Packages','packages',s.packages,'number','min="0"')}${area('Goods description','goods',s.goods,'span3')}${area('Additional notes','notes',s.notes,'span3')}</div><div class="form-actions">${button('Save shipment','saveShipment')}${button('Cancel','goShipments','outline')}</div></form>`}
 function documents(){return `${title('Documents','Create, save, duplicate and print shipment documents.',button('＋ New document','newDoc','primary','data-type="commercial"'))}<div class="module-grid" style="margin-bottom:22px">${Object.entries(DOCS).map(([k,d])=>`<button class="module" data-act="newDoc" data-type="${k}" style="min-height:132px"><div class="module-icon" style="height:42px;width:42px">▤</div><h3 style="margin-top:13px">${d.title}</h3><p>${d.subtitle}</p></button>`).join('')}</div>${card('Saved documents',db.documents.length?tableDocs(db.documents.slice().reverse()):empty('No documents saved','Select a document above to begin.'))}`}
@@ -46,20 +46,621 @@ function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type
 ${type==='gd'?`<h4 class="page-subheading">Pakistan GD reference fields (editable worksheet)</h4><div class="form-grid three">${field('GD / declaration reference','gdRef',v('gdRef'))}${field('Collectorate / customs station','collectorate',v('collectorate'))}${field('Customs agent / license','agent',v('agent'))}${field('Importer / exporter NTN','ntn',v('ntn'))}${field('STRN / sales tax','strn',v('strn'))}${field('IGM / EGM number','igm',v('igm'))}${field('Country of origin','originCountry',v('originCountry'))}${field('Assessable value PKR','assessable',v('assessable'),'number','step="0.01"')}${field('Duty / taxes PKR','duty',v('duty'),'number','step="0.01"')}</div><div class="hint warning" style="margin-top:15px">This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.</div>`:''}
 ${type==='do'?`<h4 class="page-subheading">Cargo delivery</h4><div class="form-grid three">${field('DO number','doNumber',v('doNumber'))}${field('Release / valid until','validUntil',v('validUntil'),'date')}${field('Delivery agent / terminal','terminal',v('terminal'))}</div>`:''}
 ${hasItems?`<h4 class="page-subheading">Goods / line items</h4><div class="hint">Select a saved product from the list, or type a new description. Use “Save product” in the Product library for future drop-down selection.</div><div class="table-wrap"><table class="lines-table"><thead><tr><th style="min-width:180px">Saved product / description</th><th>HS / PCT</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Gross KG</th><th>Packages</th><th></th></tr></thead><tbody id="lineRows">${currItems.map((l,i)=>lineRow(l,i)).join('')}</tbody></table></div><div class="form-actions" style="margin-top:7px">${button('＋ Add line','addLine','ghost')}</div><div class="totalbox" id="invoiceTotals"></div>`:''}
-<h4 class="page-subheading">Terms and remarks</h4><div class="form-grid">${field('Payment terms','payment',v('payment','As agreed'))}${field('Country of origin','country',v('country','Pakistan'))}${area('Terms, instructions or remarks','remarks',v('remarks'),'span2')}</div><div class="form-actions">${button('Save document','saveDoc','primary')}${button('Save & Print','savePrintDoc','dark')}${button('Cancel','goDocs','outline')}</div></form>`}
+<h4 class="page-subheading">Terms and remarks</h4><div class="form-grid">${field('Payment terms','payment',v('payment','As agreed'))}${field('Country of origin','country',v('country','Pakistan'))}${area('Terms, instructions or remarks','remarks',v('remarks'),'span2')}</div><div class="form-actions">${button('Save document','saveDoc','primary')}${button('Save & Print','savePrintDoc','dark')}${button('Save PDF','savePdfDoc','outline')}${button('Save Excel','saveExcelDoc','outline')}${button('Cancel','goDocs','outline')}</div></form>`}
 function lineRow(l,i){return `<tr data-row="${i}"><td><select class="productPick" aria-label="Pick saved product"><option value="">Choose saved product…</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.description.slice(0,72))}</option>`).join('')}</select><input data-line="description" aria-label="Description" placeholder="Or type goods description" value="${esc(l.description)}" style="margin-top:5px"></td><td><input data-line="hs" value="${esc(l.hs)}" aria-label="HS / PCT code"></td><td><input data-line="qty" type="number" min="0" step="0.001" value="${esc(l.qty)}" aria-label="Quantity"></td><td><input data-line="unit" value="${esc(l.unit||'PCS')}" aria-label="Unit"></td><td><input data-line="unitPrice" type="number" min="0" step="0.0001" value="${esc(l.unitPrice)}" aria-label="Unit price"></td><td><input data-line="weight" type="number" min="0" step="0.001" value="${esc(l.weight||0)}" aria-label="Gross kg"></td><td><input data-line="packages" type="number" min="0" value="${esc(l.packages||0)}" aria-label="Packages"></td><td><button type="button" data-act="removeLine" data-idx="${i}" aria-label="Remove line">×</button></td></tr>`}
 function readLines(){return [...document.querySelectorAll('#lineRows tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-line]')].map(f=>[f.dataset.line,f.value])))}
 function recalcLines(){let target=$('#invoiceTotals');if(!target)return;let ls=readLines();let currency=$('#docForm [name=currency]')?.value||'USD';let total=ls.reduce((a,l)=>a+N(l.qty)*N(l.unitPrice),0),qty=ls.reduce((a,l)=>a+N(l.qty),0),weight=ls.reduce((a,l)=>a+N(l.weight),0);target.innerHTML=`<div class="totalrow"><span>Total quantity</span><b>${qty.toLocaleString()}</b></div><div class="totalrow"><span>Gross weight (line totals)</span><b>${weight.toLocaleString()} kg</b></div><div class="totalrow big"><span>Total value</span><span>${money(total,currency)}</span></div>`}
-function preview(){let d=db.documents.find(x=>x.id===editId);return `${title('Document preview','Check before printing or exporting.',button('← Documents','goDocs','outline'))}${d?card(DOCS[d.type]?.title||'Document',`${button('Print / Save PDF','printDoc','primary',`data-id="${d.id}"`)} ${button('Word-compatible .doc','wordDoc','outline',`data-id="${d.id}"`)} ${button('Edit','editDoc','outline',`data-id="${d.id}"`)}<div class="hint" style="margin-top:12px">Print → Save as PDF creates the document as a PDF file in your browser. The Word-compatible .doc is an editable HTML-based document, not a native .docx.</div><div style="margin-top:20px;border:1px solid #e3e8ec;padding:15px;background:white">${docMarkup(d)}</div>`):empty('Document not found')}`}
+function preview(){let d=db.documents.find(x=>x.id===editId);return `${title('Document preview','Check before printing or exporting.',button('← Documents','goDocs','outline'))}${d?card(DOCS[d.type]?.title||'Document',`${button('Print / Save PDF','printDoc','primary',`data-id="${d.id}"`)} ${button('Save as PDF','pdfDoc','dark',`data-id="${d.id}"`)} ${button('Save as Excel (.xlsx)','excelDoc','outline',`data-id="${d.id}"`)} ${button('Word-compatible .doc','wordDoc','outline',`data-id="${d.id}"`)} ${button('Edit','editDoc','outline',`data-id="${d.id}"`)}<div class="hint" style="margin-top:12px">Save as PDF creates a programmatic PDF. Save as Excel downloads an editable .xlsx spreadsheet. Print → Save as PDF uses your browser's print dialog. The Word-compatible .doc is an editable HTML-based document, not a native .docx.</div><div style="margin-top:20px;border:1px solid #e3e8ec;padding:15px;background:white">${docMarkup(d)}</div>`):empty('Document not found')}`}
 function partBlock(label,pid,manual){let p=db.parties.find(x=>x.id===pid);let val=p?`${p.name}\n${p.address||''}\n${p.city||''} ${p.country||''}\n${p.phone||''}\n${p.email||''}\n${p.tax?'Tax / NTN: '+p.tax:''}`:manual||'—';return `<div class="part"><b>${esc(label)}</b><div style="white-space:pre-wrap;line-height:1.55">${esc(val)}</div></div>`}
 function docMarkup(d){let lineTotal=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0);let co=db.company;let type=DOCS[d.type]?.title||d.type;return `<div class="paper"><div class="paper-head"><div><h1>${esc(co.name)}</h1><p>${esc(co.address||'')}<br>${esc(co.phone||'')} ${esc(co.email||'')}<br>${co.ntn?'NTN: '+esc(co.ntn):''}</p></div><div style="text-align:right"><h2>${esc(type).toUpperCase()}</h2><b>${esc(d.number||'')}</b><p>Date: ${esc(d.date||'')}<br>Currency: ${esc(d.currency||'USD')}</p></div></div><div class="paper-parts">${partBlock('SHIPPER / EXPORTER',d.shipper,d.manualShipper)}${partBlock('CONSIGNEE / BUYER',d.consignee,d.manualConsignee)}${partBlock('NOTIFY PARTY',d.notify,d.manualNotify)}</div><table class="paper-summary"><tbody>${[['Shipment reference',d.reference],['Vessel / voyage',[d.vessel,d.voyage].filter(Boolean).join(' / ')],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',[d.etd,d.eta].filter(Boolean).join(' / ')],['BL / booking',d.blNo],['Container / type',[d.container,d.containerType].filter(Boolean).join(' / ')],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',[d.grossWeight,d.netWeight].filter(Boolean).join(' / ')],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1]).map(x=>`<tr><th>${esc(x[0])}</th><td>${esc(x[1])}</td></tr>`).join('')}</tbody></table>${(d.lines||[]).length?`<table class="paper-items"><thead><tr><th>#</th><th>Description of goods</th><th>HS code</th><th>Qty / unit</th><th>Unit price</th><th>Gross KG</th><th>Packages</th><th>Amount</th></tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${esc(l.description)}</td><td>${esc(l.hs)}</td><td>${esc(l.qty)} ${esc(l.unit)}</td><td>${N(l.unitPrice).toFixed(2)}</td><td>${esc(l.weight)}</td><td>${esc(l.packages)}</td><td>${(N(l.qty)*N(l.unitPrice)).toFixed(2)}</td></tr>`).join('')}</tbody></table><div class="paper-total">TOTAL: ${money(lineTotal,d.currency)}</div>`:''}${d.type==='gd'?`<table class="paper-summary"><tbody>${[['GD reference',d.gdRef],['Collectorate',d.collectorate],['Agent',d.agent],['NTN',d.ntn],['STRN',d.strn],['IGM / EGM',d.igm],['Origin',d.originCountry],['Assessable PKR',d.assessable],['Duty/tax PKR',d.duty]].map(x=>`<tr><th>${esc(x[0])}</th><td>${esc(x[1]||'—')}</td></tr>`).join('')}</tbody></table>`:''}${d.type==='do'?`<p>Delivery order: ${esc(d.doNumber||'—')} · Release until: ${esc(d.validUntil||'—')} · Terminal: ${esc(d.terminal||'—')}</p>`:''}<p style="white-space:pre-wrap;font-size:12px"><b>Remarks / instructions:</b> ${esc(d.remarks||'—')}</p><div class="paper-bottom"><div>Prepared by / authorized signature:<br><br>____________________________</div><div>Company stamp:<br><br>____________________________</div></div><div class="paper-footer">Prepared with CargoFlow Pakistan. Draft / preparation record only; not a government-issued, carrier-issued or certified original.</div></div>`}
 function paperCSS(){return `body{font-family:Arial,sans-serif;color:#203145;margin:24px} .paper{max-width:980px;margin:auto;font-size:12px} .paper-head{display:flex;justify-content:space-between;border-bottom:3px solid #0b6580;padding-bottom:20px;gap:24px}.paper-head h1{font-size:21px;margin:0 0 8px}.paper-head h2{font-size:20px;color:#0b6580;margin:0 0 8px}.paper-head p{font-size:11px;line-height:1.55}.paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #ccd8df;margin:20px 0}.part{padding:12px;border-right:1px solid #ccd8df;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#08657e;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #ccd8df;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #cad5dc;padding:8px;text-align:left}.paper-items th{background:#eaf4f6}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#085f77}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ddd;margin-top:40px;padding-top:12px}@media print{body{margin:8mm}.paper{max-width:none}.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
 function download(filename,content,mime='text/plain'){let b=new Blob([content],{type:mime}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 function printDocument(d){let w=window.open('','_blank');if(!w){toast('Please allow pop-ups, then try printing again.');return}w.document.open();w.document.write(`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function wordDocument(d){download((d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.doc',`<html><head><meta charset="utf-8"><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`,'application/msword')}
-function freight(){return `${title('Freight & landed cost calculator','Calculate the full shipment cost and estimated selling margin.',button('Open exchange rates','goFx','outline'))}<div class="two-col"><div class="card"><h3>Shipment cost inputs</h3><p class="soft">Enter amounts in the chosen cost currency. Convert the final total using the published FX rate or your custom rate.</p><form id="freightForm"><div class="form-grid">${currencySel('costCurrency','USD','Cost currency')}${currencySel('reportCurrency','PKR','Report in')}${field('Goods value','goodsValue',10000,'number','min="0" step="0.01"')}${field('Ocean / air freight','ocean',1200,'number','min="0" step="0.01"')}${field('Inland transport','inland',250,'number','min="0" step="0.01"')}${field('Terminal / local charges','local',300,'number','min="0" step="0.01"')}${field('Insurance','insurance',75,'number','min="0" step="0.01"')}${field('Other charges','other',0,'number','min="0" step="0.01"')}${field('Customs duty %','dutyPct',5,'number','min="0" step="0.01"')}${field('Tax % (illustrative)','taxPct',18,'number','min="0" step="0.01"')}${field('Total number of units','qty',100,'number','min="0" step="1"')}${field('Target gross margin %','margin',20,'number','min="0" max="99.99" step="0.01"')}${field('Exchange rate (1 cost = report)','fxRate',1,'number','min="0.0000001" step="any"')}${sel('Rate source','rateSource',[['auto','Latest available reference rate'],['manual','Manual / bank rate']],'auto')}</div><div class="form-actions">${button('Fetch latest rate','getFreightRate','ghost')}${button('Save calculation','saveCalc','outline')}</div><div class="field-help" id="freightRateInfo">Rates are reference data, not bank executable quotes. Tax calculations are illustrative and not customs advice.</div></form></div><div class="stack"><div class="card" id="freightResult"><h3>Cost breakdown</h3><div class="muted">Enter amounts to calculate.</div></div><div class="hint warning">Pakistan customs duties, sales tax and additional levies depend on HS/PCT classification, valuation, exemptions and current rules. This is an estimator, not a declaration or official tax assessment.</div></div></div>`}
+
+function exportExcel(d){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const type=DOCS[d.type]?.title||d.type
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([`${co.phone||''} ${co.email||''}`.trim()])
+    if(co.ntn) rows.push([`NTN: ${co.ntn}`])
+    rows.push([])
+    rows.push([type.toUpperCase()])
+    rows.push([`Ref: ${d.number||''}`])
+    rows.push([`Date: ${d.date||''}`])
+    rows.push([`Currency: ${d.currency||'USD'}`])
+    rows.push([])
+    rows.push(['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'])
+    const shipper=db.parties.find(x=>x.id===d.shipper)
+    const consignee=db.parties.find(x=>x.id===d.consignee)
+    const notify=db.parties.find(x=>x.id===d.notify)
+    const sp=shipper?`${shipper.name}\n${shipper.address||''}\n${shipper.city||''} ${shipper.country||''}\n${shipper.phone||''}\n${shipper.email||''}\n${shipper.tax?'Tax/NTN: '+shipper.tax:''}`:d.manualShipper||'—'
+    const cn=consignee?`${consignee.name}\n${consignee.address||''}\n${consignee.city||''} ${consignee.country||''}\n${consignee.phone||''}\n${consignee.email||''}\n${consignee.tax?'Tax/NTN: '+consignee.tax:''}`:d.manualConsignee||'—'
+    const np=notify?`${notify.name}\n${notify.address||''}\n${notify.city||''} ${notify.country||''}\n${notify.phone||''}\n${notify.email||''}\n${notify.tax?'Tax/NTN: '+notify.tax:''}`:d.manualNotify||'—'
+    rows.push([sp, cn, np])
+    rows.push([])
+    const refData=[['Shipment reference',d.reference],['Vessel / voyage',`${d.vessel||''} ${d.voyage||''}`.trim()],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',`${d.etd||''} / ${d.eta||''}`.trim()],['BL / booking',d.blNo],['Container / type',`${d.container||''} ${d.containerType||''}`.trim()],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',`${d.grossWeight||''} / ${d.netWeight||''}`.trim()],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1])
+    refData.forEach(r=>rows.push(r))
+    rows.push([])
+    if((d.lines||[]).length){
+      rows.push(['#','Description of goods','HS code','Qty','Unit','Unit price','Gross KG','Packages','Amount'])
+      d.lines.forEach((l,i)=>{
+        rows.push([i+1,l.description,l.hs,N(l.qty),l.unit,N(l.unitPrice),N(l.weight),N(l.packages),N(l.qty)*N(l.unitPrice)])
+      })
+      const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
+      rows.push(['','','','','','Total','','',total])
+    }
+    rows.push([])
+    rows.push(['Terms & Remarks',d.remarks||''])
+    rows.push(['Payment terms',d.payment||''])
+    rows.push(['Country of origin',d.currency||'Pakistan'])
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:6},{wch:40},{wch:15},{wch:10},{wch:10},{wch:12},{wch:10},{wch:10},{wch:15}]
+    const numCols=[3,5,6,7,8]
+    numCols.forEach(c=>{for(let r=12;r<12+(d.lines||[]).length+1;r++){const cell=XLSX.utils.encode_cell({r,c});if(ws[cell])ws[cell].z='#,##0.00'}})
+    XLSX.utils.book_append_sheet(wb,ws,type.slice(0,31))
+    const filename=(d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx'
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download(filename,new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+async function exportPDF(d){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const co=db.company
+    const type=DOCS[d.type]?.title||d.type
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2192/g,'->').replace(/\u00A0/g,' ').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const fit=(text,maxW,size=7)=>{text=sane(text);if(font.widthOfTextAtSize(text,size)<=maxW)return text;for(let i=text.length;i>0;i--){const t=text.slice(0,i)+'…';if(font.widthOfTextAtSize(t,size)<=maxW)return t}return '…'}
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    if(co.phone||co.email) drawText(`${co.phone||''} ${co.email||''}`.trim(),margin,y,9);y-=12
+    if(co.ntn) {drawText(`NTN: ${co.ntn}`,margin,y,9);y-=12}
+    y-=8
+    drawText(type.toUpperCase(),width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=18
+    drawText(`Ref: ${d.number||''}`,width-margin-100,y,9);y-=12
+    drawText(`Date: ${d.date||''}`,width-margin-100,y,9);y-=12
+    drawText(`Currency: ${d.currency||'USD'}`,width-margin-100,y,9);y-=20
+    const drawParty=(label,val,x,y,width)=>{drawText(label,x,y,8,true,rgb(0.03,0.4,0.5));y-=11;val.split('\n').forEach(l=>{drawText(l,x,y,8);y-=10});return y}
+    let colW=(width-2*margin-20)/3
+    let yShip=drawParty('SHIPPER / EXPORTER',
+      db.parties.find(x=>x.id===d.shipper)?`${db.parties.find(x=>x.id===d.shipper).name}\n${db.parties.find(x=>x.id===d.shipper).address||''}\n${db.parties.find(x=>x.id===d.shipper).city||''} ${db.parties.find(x=>x.id===d.shipper).country||''}\n${db.parties.find(x=>x.id===d.shipper).phone||''}\n${db.parties.find(x=>x.id===d.shipper).email||''}\n${db.parties.find(x=>x.id===d.shipper).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.shipper).tax:''}`:d.manualShipper||'—',
+      margin,y,colW)
+    let yCon=drawParty('CONSIGNEE / BUYER',
+      db.parties.find(x=>x.id===d.consignee)?`${db.parties.find(x=>x.id===d.consignee).name}\n${db.parties.find(x=>x.id===d.consignee).address||''}\n${db.parties.find(x=>x.id===d.consignee).city||''} ${db.parties.find(x=>x.id===d.consignee).country||''}\n${db.parties.find(x=>x.id===d.consignee).phone||''}\n${db.parties.find(x=>x.id===d.consignee).email||''}\n${db.parties.find(x=>x.id===d.consignee).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.consignee).tax:''}`:d.manualConsignee||'—',
+      margin+colW+10,y,colW)
+    let yNot=drawParty('NOTIFY PARTY',
+      db.parties.find(x=>x.id===d.notify)?`${db.parties.find(x=>x.id===d.notify).name}\n${db.parties.find(x=>x.id===d.notify).address||''}\n${db.parties.find(x=>x.id===d.notify).city||''} ${db.parties.find(x=>x.id===d.notify).country||''}\n${db.parties.find(x=>x.id===d.notify).phone||''}\n${db.parties.find(x=>x.id===d.notify).email||''}\n${db.parties.find(x=>x.id===d.notify).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.notify).tax:''}`:d.manualNotify||'—',
+      margin+2*(colW+10),y,colW)
+    y=Math.min(yShip,yCon,yNot)-10
+    const refData=[['Shipment reference',d.reference],['Vessel / voyage',`${d.vessel||''} ${d.voyage||''}`.trim()],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',`${d.etd||''} / ${d.eta||''}`.trim()],['BL / booking',d.blNo],['Container / type',`${d.container||''} ${d.containerType||''}`.trim()],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',`${d.grossWeight||''} / ${d.netWeight||''}`.trim()],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1])
+    const cellH=14
+    const col1W=120
+    const col2W=width-2*margin-col1W
+    refData.forEach(([label,val])=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      drawText(label,margin+3,y-10,8,true)
+      drawText(val,margin+col1W+3,y-10,8)
+      y-=cellH
+    })
+    y-=8
+    if((d.lines||[]).length){
+      const colWidths=[25,180,60,45,35,60,45,45,60]
+      const colStarts=[margin]
+      for(let i=1;i<colWidths.length;i++)colStarts.push(colStarts[i-1]+colWidths[i-1])
+      const headers=['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount']
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      headers.forEach((h,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,color:rgb(0.92,0.96,0.96),borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(h,colStarts[i]+2,y-10,7,true)})
+      y-=cellH
+      d.lines.forEach((l,idx)=>{
+        if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+        const vals=[idx+1,fit(l.description,colWidths[1]-4),fit(l.hs,colWidths[2]-4),l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]
+        vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+        y-=cellH
+      })
+      const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      page.drawRectangle({x:colStarts[0],y:y-cellH,width:colWidths.slice(0,-1).reduce((a,b)=>a+b,0),height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      page.drawRectangle({x:colStarts[colWidths.length-1],y:y-cellH,width:colWidths[colWidths.length-1],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      drawText('Total',colStarts[0]+2,y-10,8,true)
+      drawText(total.toFixed(2),colStarts[colWidths.length-1]+2,y-10,8,true)
+      y-=cellH+12
+    }
+    if(d.remarks){
+      if(y<margin+30){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      drawText('Terms & Remarks',margin,y,9,true);y-=12
+      const words=sane(d.remarks).split(' ')
+      let line=''
+      words.forEach(w=>{
+        const test=line+w+' '
+        if(font.widthOfTextAtSize(test,8)>width-2*margin){drawText(line,margin,y,8);y-=11;line=w+' '}else line=test
+      })
+      if(line)drawText(line,margin,y,8)
+      y-=12
+    }
+    const pdfBytes=await pdf.save()
+    const filename=(d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf'
+    download(filename,new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+// ===== Freight Calculator Export =====
+function exportFreightPdf(){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const form=$('#freightForm'); if(!form)return
+    const f=formData(form)
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const co=db.company
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    if(co.phone||co.email) drawText(`${co.phone||''} ${co.email||''}`.trim(),margin,y,9);y-=12
+    y-=8
+    drawText('FREIGHT & LANDED COST CALCULATOR',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const cellH=16
+    const col1W=180, col2W=width-2*margin-col1W
+    const fields=[
+      ['Cost currency',f.costCurrency],
+      ['Report currency',f.reportCurrency],
+      ['Goods value',money(N(f.goodsValue),f.costCurrency)],
+      ['Ocean / air freight',money(N(f.ocean),f.costCurrency)],
+      ['Inland transport',money(N(f.inland),f.costCurrency)],
+      ['Terminal / local charges',money(N(f.local),f.costCurrency)],
+      ['Insurance',money(N(f.insurance),f.costCurrency)],
+      ['Other charges',money(N(f.other),f.costCurrency)],
+      ['Customs duty %',f.dutyPct+'%'],
+      ['Tax % (illustrative)',f.taxPct+'%'],
+      ['Total units',N(f.qty).toLocaleString()],
+      ['Target margin %',f.margin+'%'],
+      ['FX rate (1 cost = report)',N(f.fxRate).toFixed(6)],
+      ['Rate source',f.rateSource]
+    ]
+    fields.forEach(([label,val])=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      drawText(label,margin+3,y-10,8,true)
+      drawText(String(val),margin+col1W+3,y-10,8)
+      y-=cellH
+    })
+    y-=10
+    const base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,marginPct=N(f.margin),selling=marginPct<100?unit/(1-marginPct/100):0
+    const results=[
+      ['Goods value',money(base,f.costCurrency)],
+      ['Freight & other costs',money(ship,f.costCurrency)],
+      ['Estimated duty',money(duty,f.costCurrency)],
+      ['Illustrative tax',money(tax,f.costCurrency)],
+      ['Total landed cost (cost currency)',money(total,f.costCurrency)],
+      ['Converted total',money(converted,f.reportCurrency)],
+      ['Landed cost per unit',money(unit,f.reportCurrency)],
+      ['Selling price per unit at '+marginPct+'% margin',money(selling,f.reportCurrency)]
+    ]
+    drawText('RESULTS',margin,y,9,true,rgb(0.04,0.4,0.5));y-=14
+    results.forEach(([label,val])=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      drawText(label,margin+3,y-10,8,true)
+      drawText(String(val),margin+col1W+3,y-10,8)
+      y-=cellH
+    })
+    y-=16
+    drawText('Disclaimer: Pakistan customs duties, sales tax and additional levies depend on HS/PCT classification, valuation, exemptions and current rules. This is an estimator, not a declaration or official tax assessment.',margin,y,7,false,rgb(0.6,0.6,0.6))
+    const pdfBytes=await pdf.save()
+    download('freight-calculation-'+today()+'.pdf',new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+function exportFreightExcel(){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const form=$('#freightForm'); if(!form)return
+    const f=formData(form)
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([`${co.phone||''} ${co.email||''}`.trim()])
+    if(co.ntn) rows.push([`NTN: ${co.ntn}`])
+    rows.push([])
+    rows.push(['FREIGHT & LANDED COST CALCULATOR'])
+    rows.push([])
+    const fields=[
+      ['Cost currency',f.costCurrency],
+      ['Report currency',f.reportCurrency],
+      ['Goods value',N(f.goodsValue)],
+      ['Ocean / air freight',N(f.ocean)],
+      ['Inland transport',N(f.inland)],
+      ['Terminal / local charges',N(f.local)],
+      ['Insurance',N(f.insurance)],
+      ['Other charges',N(f.other)],
+      ['Customs duty %',N(f.dutyPct)],
+      ['Tax % (illustrative)',N(f.taxPct)],
+      ['Total units',N(f.qty)],
+      ['Target margin %',N(f.margin)],
+      ['FX rate (1 cost = report)',N(f.fxRate)],
+      ['Rate source',f.rateSource]
+    ]
+    fields.forEach(([label,val])=>rows.push([label,val]))
+    rows.push([])
+    const base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,marginPct=N(f.margin),selling=marginPct<100?unit/(1-marginPct/100):0
+    const results=[
+      ['Goods value',base,f.costCurrency],
+      ['Freight & other costs',ship,f.costCurrency],
+      ['Estimated duty',duty,f.costCurrency],
+      ['Illustrative tax',tax,f.costCurrency],
+      ['Total landed cost (cost currency)',total,f.costCurrency],
+      ['Converted total',converted,f.reportCurrency],
+      ['Landed cost per unit',unit,f.reportCurrency],
+      ['Selling price per unit at '+marginPct+'% margin',selling,f.reportCurrency]
+    ]
+    rows.push(['RESULTS','',''])
+    rows.push(['Item','Value','Currency'])
+    results.forEach(r=>rows.push(r))
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:40},{wch:25},{wch:15}]
+    const numRows=[2,4,5,6,7,8,9,10,12,13]
+    numRows.forEach(r=>{const cell=XLSX.utils.encode_cell({r,c:1});if(ws[cell])ws[cell].z='#,##0.00'})
+    XLSX.utils.book_append_sheet(wb,ws,'Freight Calc')
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download('freight-calculation-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+// ===== Currency Converter Export =====
+function exportFxPdf(){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value)
+    const r=fxNow?.base===from&&fxNow?.quote===to?fxNow:db.rates[from+'-'+to]
+    if(!r){toast('No rate available for this pair');return}
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const co=db.company
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    y-=8
+    drawText('CURRENCY CONVERSION',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const cellH=16
+    const col1W=180, col2W=width-2*margin-col1W
+    const fields=[
+      ['From currency',from],
+      ['To currency',to],
+      ['Amount',amount.toLocaleString()],
+      ['Exchange rate',r.rate.toFixed(6)],
+      ['Rate date',r.date],
+      ['Rate source',r.source+(r.offline?' · Offline fallback':'')],
+      ['Converted amount',money(amount*r.rate,to)]
+    ]
+    fields.forEach(([label,val])=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
+      drawText(label,margin+3,y-10,8,true)
+      drawText(String(val),margin+col1W+3,y-10,8)
+      y-=cellH
+    })
+    y-=16
+    drawText('Disclaimer: Reference rates may not change throughout the trading day. Banks and customs may quote different values. Not a bank executable quote.',margin,y,7,false,rgb(0.6,0.6,0.6))
+    const pdfBytes=await pdf.save()
+    download('fx-conversion-'+from+'-'+to+'-'+today()+'.pdf',new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+function exportFxExcel(){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value)
+    const r=fxNow?.base===from&&fxNow?.quote===to?fxNow:db.rates[from+'-'+to]
+    if(!r){toast('No rate available for this pair');return}
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([])
+    rows.push(['CURRENCY CONVERSION'])
+    rows.push([])
+    const fields=[
+      ['From currency',from],
+      ['To currency',to],
+      ['Amount',amount],
+      ['Exchange rate',r.rate],
+      ['Rate date',r.date],
+      ['Rate source',r.source+(r.offline?' · Offline fallback':'')],
+      ['Converted amount',amount*r.rate,to]
+    ]
+    fields.forEach(r=>rows.push(r))
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:40},{wch:25},{wch:10}]
+    const cell=XLSX.utils.encode_cell({r:4,c:1})
+    if(ws[cell])ws[cell].z='#,##0.00'
+    const cell2=XLSX.utils.encode_cell({r:10,c:1})
+    if(ws[cell2])ws[cell2].z='#,##0.000000'
+    XLSX.utils.book_append_sheet(wb,ws,'FX Conversion')
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download('fx-conversion-'+from+'-'+to+'-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+// ===== Product Library Export =====
+function exportProductsPdf(){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const co=db.company
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    y-=8
+    drawText('PRODUCT LIBRARY',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const cellH=14
+    const colWidths=[60,180,60,40,60,80]
+    const colStarts=[margin]
+    for(let i=1;i<colWidths.length;i++)colStarts.push(colStarts[i-1]+colWidths[i-1])
+    const headers=['#','Description','HS/PCT','Unit','Price','Currency']
+    if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+    headers.forEach((h,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,color:rgb(0.92,0.96,0.96),borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(h,colStarts[i]+2,y-10,7,true)})
+    y-=cellH
+    db.products.forEach((p,idx)=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      const vals=[idx+1,sane(p.description.slice(0,80)),sane(p.hs||''),p.unit||'PCS',N(p.price).toFixed(2),p.currency||'USD']
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      y-=cellH
+    })
+    const pdfBytes=await pdf.save()
+    download('product-library-'+today()+'.pdf',new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+function exportProductsExcel(){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([])
+    rows.push(['PRODUCT LIBRARY'])
+    rows.push(['#','Description','HS/PCT','Unit','Price','Currency','Notes'])
+    db.products.forEach((p,idx)=>{
+      rows.push([idx+1,p.description,p.hs||'',p.unit||'PCS',N(p.price),p.currency||'USD',p.notes||''])
+    })
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:6},{wch:50},{wch:15},{wch:10},{wch:15},{wch:10},{wch:30}]
+    for(let r=5;r<5+db.products.length;r++){
+      const cell=XLSX.utils.encode_cell({r,c:4})
+      if(ws[cell])ws[cell].z='#,##0.00'
+    }
+    XLSX.utils.book_append_sheet(wb,ws,'Products')
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download('product-library-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+// ===== Party Directory Export =====
+function exportPartiesPdf(){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const co=db.company
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    y-=8
+    drawText('PARTY DIRECTORY',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const cellH=14
+    const colWidths=[60,180,60,90,80,80]
+    const colStarts=[margin]
+    for(let i=1;i<colWidths.length;i++)colStarts.push(colStarts[i-1]+colWidths[i-1])
+    const headers=['#','Company','Country','Contact','Email','Phone']
+    if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+    headers.forEach((h,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,color:rgb(0.92,0.96,0.96),borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(h,colStarts[i]+2,y-10,7,true)})
+    y-=cellH
+    db.parties.forEach((p,idx)=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      const vals=[idx+1,sane(p.name.slice(0,80)),sane(p.country||''),sane(p.contact||''),sane(p.email||''),sane(p.phone||'')]
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      y-=cellH
+    })
+    const pdfBytes=await pdf.save()
+    download('party-directory-'+today()+'.pdf',new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+function exportPartiesExcel(){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([])
+    rows.push(['PARTY DIRECTORY'])
+    rows.push(['#','Company','Role','Address','City','Country','Contact','Phone','Email','Tax/NTN','Notes'])
+    db.parties.forEach((p,idx)=>{
+      rows.push([idx+1,p.name,p.role||'Any',p.address||'',p.city||'',p.country||'',p.contact||'',p.phone||'',p.email||'',p.tax||'',p.notes||''])
+    })
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:6},{wch:35},{wch:15},{wch:35},{wch:15},{wch:15},{wch:20},{wch:18},{wch:25},{wch:18},{wch:30}]
+    XLSX.utils.book_append_sheet(wb,ws,'Parties')
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download('party-directory-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+// ===== Shipments Export =====
+function exportShipmentsPdf(){
+  try{
+    if(!globalThis.PDFLib){toast('PDF library not loaded');return}
+    const {PDFDocument,StandardFonts,rgb}=globalThis.PDFLib
+    const pdf=await PDFDocument.create()
+    const font=await pdf.embedFont(StandardFonts.Helvetica)
+    const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
+    let page=pdf.addPage([595.28,841.89])
+    const {width,height}=page.getSize()
+    const margin=40
+    let y=height-margin
+    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/[^\x00-\xFF]/g,'')
+    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
+    const co=db.company
+    drawText(co.name,margin,y,14,true);y-=18
+    if(co.address) drawText(co.address,margin,y,9);y-=12
+    y-=8
+    drawText('SHIPMENT REGISTER',width-margin-100,y,14,true,rgb(0.04,0.4,0.5));y-=24
+    const cellH=14
+    const colWidths=[60,100,120,80,70,80]
+    const colStarts=[margin]
+    for(let i=1;i<colWidths.length;i++)colStarts.push(colStarts[i-1]+colWidths[i-1])
+    const headers=['#','Reference','Vessel / Voyage','POL → POD','ETD / ETA','Status']
+    if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+    headers.forEach((h,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,color:rgb(0.92,0.96,0.96),borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(h,colStarts[i]+2,y-10,7,true)})
+    y-=cellH
+    db.shipments.slice().reverse().forEach((s,idx)=>{
+      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
+      const vals=[idx+1,sane(s.ref||''),sane((s.vessel||'')+' / '+(s.voyage||'')),sane((s.pol||'')+' → '+(s.pod||'')),sane((s.etd||'')+' / '+(s.eta||'')),sane(s.status||'Planning')]
+      vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7)})
+      y-=cellH
+    })
+    const pdfBytes=await pdf.save()
+    download('shipment-register-'+today()+'.pdf',new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
+    toast('PDF exported')
+  }catch(e){
+    console.error(e)
+    toast('PDF export failed: '+e.message)
+  }
+}
+
+function exportShipmentsExcel(){
+  try{
+    if(!globalThis.XLSX){toast('Excel library not loaded');return}
+    const wb=XLSX.utils.book_new()
+    const co=db.company
+    const rows=[]
+    rows.push([co.name])
+    rows.push([co.address||''])
+    rows.push([])
+    rows.push(['SHIPMENT REGISTER'])
+    rows.push(['#','Reference','Vessel','Voyage','POL','POD','ETD','ETA','Status','Container','Shipper','Consignee','Notify','Container Type','Gross KG','Net KG','Packages','Goods','Notes'])
+    db.shipments.slice().reverse().forEach((s,idx)=>{
+      const shipper=db.parties.find(x=>x.id===s.shipper)?.name||''
+      const consignee=db.parties.find(x=>x.id===s.consignee)?.name||''
+      const notify=db.parties.find(x=>x.id===s.notify)?.name||''
+      rows.push([idx+1,s.ref||'',s.vessel||'',s.voyage||'',s.pol||'',s.pod||'',s.etd||'',s.eta||'',s.status||'Planning',s.container||'',shipper,consignee,notify,s.containerType||'',N(s.grossWeight),N(s.netWeight),N(s.packages),s.goods||'',s.notes||''])
+    })
+    const ws=XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols']=[{wch:6},{wch:18},{wch:20},{wch:15},{wch:15},{wch:15},{wch:12},{wch:12},{wch:12},{wch:18},{wch:25},{wch:25},{wch:25},{wch:15},{wch:12},{wch:12},{wch:10},{wch:30},{wch:30}]
+    for(let r=5;r<5+db.shipments.length;r++){
+      const c1=XLSX.utils.encode_cell({r,c:14})
+      if(ws[c1])ws[c1].z='#,##0.00'
+      const c2=XLSX.utils.encode_cell({r,c:15})
+      if(ws[c2])ws[c2].z='#,##0.00'
+    }
+    XLSX.utils.book_append_sheet(wb,ws,'Shipments')
+    const wbout=XLSX.write(wb,{bookType:'xlsx',type:'array'})
+    download('shipment-register-'+today()+'.xlsx',new Blob([wbout],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    toast('Excel exported')
+  }catch(e){
+    console.error(e)
+    toast('Excel export failed: '+e.message)
+  }
+}
+
+function freight(){return `${title('Freight & landed cost calculator','Calculate the full shipment cost and estimated selling margin.',button('Open exchange rates','goFx','outline'))}<div class="two-col"><div class="card"><h3>Shipment cost inputs</h3><p class="soft">Enter amounts in the chosen cost currency. Convert the final total using the published FX rate or your custom rate.</p><form id="freightForm"><div class="form-grid">${currencySel('costCurrency','USD','Cost currency')}${currencySel('reportCurrency','PKR','Report in')}${field('Goods value','goodsValue',10000,'number','min="0" step="0.01"')}${field('Ocean / air freight','ocean',1200,'number','min="0" step="0.01"')}${field('Inland transport','inland',250,'number','min="0" step="0.01"')}${field('Terminal / local charges','local',300,'number','min="0" step="0.01"')}${field('Insurance','insurance',75,'number','min="0" step="0.01"')}${field('Other charges','other',0,'number','min="0" step="0.01"')}${field('Customs duty %','dutyPct',5,'number','min="0" step="0.01"')}${field('Tax % (illustrative)','taxPct',18,'number','min="0" step="0.01"')}${field('Total number of units','qty',100,'number','min="0" step="1"')}${field('Target gross margin %','margin',20,'number','min="0" max="99.99" step="0.01"')}${field('Exchange rate (1 cost = report)','fxRate',1,'number','min="0.0000001" step="any"')}${sel('Rate source','rateSource',[['auto','Latest available reference rate'],['manual','Manual / bank rate']],'auto')}</div><div class="form-actions">${button('Fetch latest rate','getFreightRate','ghost')}${button('Save calculation','saveCalc','outline')}${button('Export PDF','exportFreightPdf','outline')}${button('Export Excel','exportFreightExcel','outline')}</div><div class="field-help" id="freightRateInfo">Rates are reference data, not bank executable quotes. Tax calculations are illustrative and not customs advice.</div></form></div><div class="stack"><div class="card" id="freightResult"><h3>Cost breakdown</h3><div class="muted">Enter amounts to calculate.</div></div><div class="hint warning">Pakistan customs duties, sales tax and additional levies depend on HS/PCT classification, valuation, exemptions and current rules. This is an estimator, not a declaration or official tax assessment.</div></div></div>`}
 function calculateFreight(){let form=$('#freightForm');if(!form)return;let f=formData(form),base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,margin=N(f.margin),selling=margin<100?unit/(1-margin/100):0;$('#freightResult').innerHTML=`<h3>Estimated landed cost</h3><div class="rates-number">${money(converted,f.reportCurrency)}</div><div class="split-note">Estimated conversion at ${rate.toFixed(6)} ${f.reportCurrency} per ${f.costCurrency}</div><hr class="sep"><div class="totalrow"><span>Goods value</span><b>${money(base,f.costCurrency)}</b></div><div class="totalrow"><span>Freight & other costs</span><b>${money(ship,f.costCurrency)}</b></div><div class="totalrow"><span>Estimated duty</span><b>${money(duty,f.costCurrency)}</b></div><div class="totalrow"><span>Illustrative tax</span><b>${money(tax,f.costCurrency)}</b></div><hr class="sep"><div class="totalrow"><span>Landed cost per unit</span><b>${money(unit,f.reportCurrency)}</b></div><div class="totalrow"><span>Selling price per unit at ${margin}% gross margin</span><b>${money(selling,f.reportCurrency)}</b></div><p class="soft">Gross margin = (selling price − cost) ÷ selling price.</p>`}
-function currency(){return `${title('Exchange rates','Latest published reference rates from the Frankfurter API.',button('Refresh rate','getRate'))}<div class="two-col"><section class="card"><h3>Currency converter</h3><p class="soft">Select a currency pair. An online lookup is attempted automatically, or you can use a saved/manual rate.</p><div class="form-grid">${currencySel('fromCur','USD','From')}${currencySel('toCur','PKR','To')}${field('Amount','fxAmount',1000,'number','min="0" step="0.01"')}${field('Manual rate override (optional)','manualRate','','number','step="any" min="0"')}</div><div class="form-actions">${button('Refresh online rate','getRate')}${button('Use entered rate','manualFx','outline')}</div></section><div class="stack"><div class="card"><div class="callout-label">Conversion result</div><div class="rates-number" id="fxValue">—</div><div class="muted" id="fxMeta">Choose a currency pair to begin.</div><hr class="sep"><div class="soft" id="fxSource">Reference rates may not change throughout the trading day. Banks and customs may quote different values.</div></div><div class="hint">Offline: the latest successfully saved rate is used when available. The rate date and source are always shown. Refresh may be unavailable during weekends or holidays.</div></div></div>`}
+function currency(){return `${title('Exchange rates','Latest published reference rates from the Frankfurter API.',button('Refresh rate','getRate'))}<div class="two-col"><section class="card"><h3>Currency converter</h3><p class="soft">Select a currency pair. An online lookup is attempted automatically, or you can use a saved/manual rate.</p><div class="form-grid">${currencySel('fromCur','USD','From')}${currencySel('toCur','PKR','To')}${field('Amount','fxAmount',1000,'number','min="0" step="0.01"')}${field('Manual rate override (optional)','manualRate','','number','step="any" min="0"')}</div><div class="form-actions">${button('Refresh online rate','getRate')}${button('Use entered rate','manualFx','outline')}${button('Export PDF','exportFxPdf','outline')}${button('Export Excel','exportFxExcel','outline')}</div></section><div class="stack"><div class="card"><div class="callout-label">Conversion result</div><div class="rates-number" id="fxValue">—</div><div class="muted" id="fxMeta">Choose a currency pair to begin.</div><hr class="sep"><div class="soft" id="fxSource">Reference rates may not change throughout the trading day. Banks and customs may quote different values.</div></div><div class="hint">Offline: the latest successfully saved rate is used when available. The rate date and source are always shown. Refresh may be unavailable during weekends or holidays.</div></div></div>`}
 async function getRate(base,quote){if(base===quote)return {base,quote,rate:1,date:today(),source:'Same currency'};let key=base+'-'+quote;try{let ctrl=new AbortController, timer=setTimeout(()=>ctrl.abort(),9000);let res;try{res=await fetch(`https://api.frankfurter.dev/v2/rate/${encodeURIComponent(base)}/${encodeURIComponent(quote)}`,{signal:ctrl.signal,cache:'no-store'})}finally{clearTimeout(timer)}if(!res.ok)throw Error(`No reference rate for ${base}/${quote} (HTTP ${res.status})`);let data=await res.json();if(!(N(data.rate)>0))throw Error('Rate unavailable');let r={base,quote,rate:N(data.rate),date:data.date||today(),source:'Frankfurter reference rate'};db.rates[key]=r;persist();return r}catch(err){let cached=db.rates[key];if(cached)return {...cached,source:'Saved offline rate · '+cached.source,offline:true};throw err}}
 let fxNow=null;
 async function doFx(useManual=false){let from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value),manual=N($('#f_manualRate')?.value);$('#fxMeta').textContent='Checking latest available rate…';try{let r;if(useManual){if(!(manual>0))return toast('Enter a positive manual exchange rate.');r={base:from,quote:to,rate:manual,date:today(),source:'Manual user entry'};db.rates[from+'-'+to]=r;persist()}else r=await getRate(from,to);fxNow=r;updateFxUI()}catch(e){$('#fxValue').textContent='Rate unavailable';$('#fxMeta').textContent=e.message+' · Enter a manual rate if needed.'}}
@@ -69,11 +670,11 @@ function settings(){let c=db.company;return `${title('Company settings & backup'
 function csvExport(){let cols=['name','role','address','city','country','contact','phone','email','tax','notes'];let rows=[cols.join(','),...db.parties.map(p=>cols.map(c=>'"'+String(p[c]||'').replaceAll('"','""')+'"').join(','))];download('cargoflow-parties.csv','\ufeff'+rows.join('\r\n'),'text/csv;charset=utf-8')}
 function saveRecord(kind,form,pid){let val=formData(form);let old=db[kind].find(x=>x.id===pid);let rec={...old,...val,id:pid||id(),updated:new Date().toISOString()};if(old){db[kind][db[kind].findIndex(x=>x.id===pid)]=rec}else db[kind].push(rec);persist();toast('Saved successfully');return rec}
 function getDocInput(){let form=$('#docForm');return {...formData(form),lines:$('#lineRows')?readLines():[]}}
-function saveDoc(doPrint){let f=$('#docForm');if(!f?.reportValidity())return;let data=getDocInput();let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}persist();toast('Document saved');editId=rec.id;if(doPrint)printDocument(rec);else{page='preview';render()}}
+function saveDoc(mode){let f=$('#docForm');if(!f?.reportValidity())return;let data=getDocInput();let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}persist();toast('Document saved');editId=rec.id;if(mode==='pdf')exportPDF(rec);else if(mode==='excel')exportExcel(rec);else if(mode)printDocument(rec);else{page='preview';render()}}
 function initDoc(type='commercial',shipId=''){docType=type;editId=null;sourceShipment=shipId;lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}];if(shipId){let s=db.shipments.find(x=>x.id===shipId);if(s?.goods)lines[0].description=s.goods}page='docForm';render()}
 function editDocument(idv){let d=db.documents.find(x=>x.id===idv);if(!d)return;editId=d.id;docType=d.type;sourceShipment=d.shipment||'';lines=(d.lines||[]).map(l=>({...l}));page='docForm';render()}
 function modalConfirm(message){return window.confirm(message)}
-const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);persist();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);persist();render()},saveParty(){if(!$('#partyForm').reportValidity())return;saveRecord('parties',$('#partyForm'),editId);switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);persist();render()},saveProduct(){if(!$('#productForm').reportValidity())return;saveRecord('products',$('#productForm'),editId);switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);persist();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);persist();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));persist();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
+const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);persist();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);persist();render()},saveParty(){if(!$('#partyForm').reportValidity())return;saveRecord('parties',$('#partyForm'),editId);switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);persist();render()},saveProduct(){if(!$('#productForm').reportValidity())return;saveRecord('products',$('#productForm'),editId);switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);persist();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);persist();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},savePdfDoc(){saveDoc('pdf')},saveExcelDoc(){saveDoc('excel')},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},pdfDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportPDF(d)},excelDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportExcel(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));persist();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},exportFreightPdf(){exportFreightPdf()},exportFreightExcel(){exportFreightExcel()},exportFxPdf(){exportFxPdf()},exportFxExcel(){exportFxExcel()},exportProductsPdf(){exportProductsPdf()},exportProductsExcel(){exportProductsExcel()},exportPartiesPdf(){exportPartiesPdf()},exportPartiesExcel(){exportPartiesExcel()},exportShipmentsPdf(){exportShipmentsPdf()},exportShipmentsExcel(){exportShipmentsExcel()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
 function updateNet(){let el=$('#netStatus'),online=navigator.onLine;el.classList.toggle('offline',!online);el.innerHTML=`<span class="dot"></span> ${online?'Online':'Offline'}`}
 document.addEventListener('click',e=>{let btn=e.target.closest('[data-act]');if(btn){if(btn.closest('form')&&btn.tagName==='BUTTON')e.preventDefault();let action=act[btn.dataset.act];if(action)action(btn);return}let nav=e.target.closest('[data-page]');if(nav){switchPage(nav.dataset.page);return}});
 document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs,unit:p.unit,unitPrice:p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}});

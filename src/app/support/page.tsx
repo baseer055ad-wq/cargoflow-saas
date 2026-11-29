@@ -90,9 +90,9 @@ export default async function SupportPage({
               </div>
               <div className="dash-card">
                 <h2>Email</h2>
-                <p>Support replies are sent from our official address.</p>
-                <a className="btn btn-secondary btn-block" href="mailto:support@cargoflowpk.xyz">
-                  support@cargoflowpk.xyz
+                <p>Direct email for support and inquiries.</p>
+                <a className="btn btn-secondary btn-block" href="mailto:baseer.055.ad@iqra.edu.pk">
+                  baseer.055.ad@iqra.edu.pk
                 </a>
               </div>
               <div className="dash-card">

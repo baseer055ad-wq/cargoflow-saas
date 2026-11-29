@@ -37,7 +37,7 @@ export function MarketingFooter() {
         <div className="footer-col">
           <b>Contact</b>
           <a href="https://wa.me/923202089445" target="_blank" rel="noopener">WhatsApp: 0320 2089445</a>
-          <a href="mailto:support@cargoflowpk.xyz">support@cargoflowpk.xyz</a>
+          <a href="mailto:baseer.055.ad@iqra.edu.pk">baseer.055.ad@iqra.edu.pk</a>
           <Link href="/support">Contact form</Link>
           <Link href="/legal/payment-instructions">Payment instructions</Link>
         </div>

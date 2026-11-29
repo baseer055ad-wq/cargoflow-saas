@@ -11,6 +11,8 @@ const ALLOWED: Record<string, string> = {
   "app.js": "text/javascript; charset=utf-8",
   "styles.css": "text/css; charset=utf-8",
   "favicon.svg": "image/svg+xml",
+  "lib/xlsx.min.js": "text/javascript; charset=utf-8",
+  "lib/pdf-lib.min.js": "text/javascript; charset=utf-8",
 };
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {

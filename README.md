@@ -344,6 +344,51 @@ production browser data.
 
 ---
 
+## Document export
+
+The workspace now includes native, programmatic export for **all** tools and saved documents:
+
+### Document types (Commercial Invoice, Proforma Invoice, Packing List, Bill of Lading, Goods Declaration, Delivery Order, Booking Instructions, Origin Worksheet)
+- **PDF** — generated with `pdf-lib` using standard Helvetica fonts; downloads a proper `.pdf` file (not browser print-to-PDF).
+- **Excel (.xlsx)** — generated with SheetJS (xlsx 0.20.3, patched version from the official CDN); downloads an editable spreadsheet with numeric cells for quantities, prices, weights and amounts (formatted with `#,##0.00`), so totals recalculate in Excel/LibreOffice/Google Sheets.
+- **Word-compatible .doc** — existing HTML-based export preserved for backward compatibility.
+
+### Freight & Landed Cost Calculator
+- **Export PDF** — full calculation breakdown with inputs and results
+- **Export Excel (.xlsx)** — structured spreadsheet with inputs and computed results (numeric cells)
+
+### Currency Converter
+- **Export PDF** — conversion details with rate, source, date, and converted amount
+- **Export Excel (.xlsx)** — structured spreadsheet with all conversion data
+
+### Product Library
+- **Export PDF** — complete product catalog with descriptions, HS codes, units, prices
+- **Export Excel (.xlsx)** — editable spreadsheet with all product fields
+
+### Party Directory
+- **Export PDF** — full party list with company, country, contact, email, phone
+- **Export Excel (.xlsx)** — editable spreadsheet with all party fields
+- **Export CSV** — existing CSV export preserved
+
+### Shipment Register
+- **Export PDF** — complete shipment register with references, vessels, ports, dates, status
+- **Export Excel (.xlsx)** — detailed spreadsheet with all shipment fields
+
+### JSON Backup
+- **Full workspace backup** — JSON export including all documents, parties, products, shipments, rates, and settings
+
+Export buttons appear in context on each tool/page:
+- **Document editor form**: **Save PDF** and **Save Excel** save the document first, then trigger the download
+- **Document preview page**: **Save as PDF** and **Save as Excel (.xlsx)** export the already-saved document directly
+- **Freight Calculator**: **Export PDF** / **Export Excel** buttons on the form
+- **Currency Converter**: **Export PDF** / **Export Excel** buttons on the form
+- **Product Library**: **Export PDF** / **Export Excel** buttons above the table
+- **Party Directory**: **Export PDF** / **Export Excel** / **Export CSV** buttons above the table
+- **Shipments**: **Export PDF** / **Export Excel** buttons above the table
+- **Settings & Backup**: **Download backup JSON** / **Export parties CSV**
+
+---
+
 ## Security model
 
 - All premium routes and assets are authorised on the server.
@@ -369,7 +414,7 @@ production browser data.
   bank confirms them.
 - Payments are manually verified. There is no card gateway and no automatic
   reconciliation.
-- No native `.docx` export; the existing Word-compatible export is preserved.
+- No native `.docx` export; the existing Word-compatible export is preserved. **New:** programmatic PDF and editable Excel (.xlsx) exports are now available for all document types and tools (Freight Calculator, Currency Converter, Product Library, Party Directory, Shipments).
 - No automated tax invoice or accounting integration.
 - Supabase free projects can pause after inactivity; upgrade or keep the project
   active before relying on it for paying customers.

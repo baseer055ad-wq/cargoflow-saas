@@ -107,9 +107,16 @@ export default async function AccountSupportPage({
           </div>
           <div className="dash-card">
             <h2>WhatsApp</h2>
-            <p>For urgent payment questions.</p>
+            <p>Fastest for payment questions and account help.</p>
             <a className="btn btn-secondary btn-block" href="https://wa.me/923202089445" target="_blank" rel="noopener">
               0320 2089445
+            </a>
+          </div>
+          <div className="dash-card">
+            <h2>Email</h2>
+            <p>Direct email for support and inquiries.</p>
+            <a className="btn btn-secondary btn-block" href="mailto:baseer.055.ad@iqra.edu.pk">
+              baseer.055.ad@iqra.edu.pk
             </a>
           </div>
         </div>
