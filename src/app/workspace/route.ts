@@ -4,9 +4,11 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getActiveSubscription, getAuthContext, isAdminRole } from "@/lib/auth";
 
+// Force fresh NFT trace by changing the traced file reference
+const WORKSPACE_HTML_PATH = path.join(process.cwd(), "src/workspace-app/index.html");
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-// cache-bust: 20261129-4
 
 export async function GET(request: NextRequest) {
   const context = await getAuthContext();
@@ -29,7 +31,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const html = await readFile(path.join(process.cwd(), "src/workspace-app/index.html"), "utf8");
+    const html = await readFile(WORKSPACE_HTML_PATH, "utf8");
     return new NextResponse(html, {
       status: 200,
       headers: {
