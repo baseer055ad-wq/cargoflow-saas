@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthContext, isAdminRole, getActiveSubscription } from "@/lib/auth";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { friendlyDbError } from "@/lib/db-errors";
 
 export const dynamic = "force-dynamic";
@@ -37,9 +36,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: true, data: [] });
   }
 
-  const admin = createAdminClient();
-  const { data, error } = await admin.rpc("find_similar_products", {
-    p_user_id: userId,
+  // User-scoped client: the RPC is SECURITY INVOKER and derives the owner
+  // from auth.uid() in the JWT, so results can only come from the caller's rows.
+  const { data, error } = await auth.context.supabase.rpc("find_similar_products", {
     p_description: description.trim(),
     p_hs_code: hs_code?.trim() || null,
   });
