@@ -17,6 +17,7 @@ const WORKSPACE_HTML = `<!doctype html>
 <script src="/workspace/assets/lib/xlsx.min.js"></script>
 <script src="/workspace/assets/lib/pdf-lib.min.js"></script>
 <script src="/workspace/assets/lib/jszip.min.js"></script>
+<script src="/workspace/assets/lib/exceljs.min.js"></script>
 </head>
 <body>
 <div class="app-shell"><aside class="sidebar" id="sidebar"><div class="brand" data-page="dashboard" role="button" tabindex="0"><span class="brand-mark"><svg viewBox="0 0 48 48" fill="none"><path d="M5 29 24 38 43 29 24 20 5 29Z" stroke="currentColor" stroke-width="3"/><path d="M24 11v27M14 17l10-6 10 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M7 39c5 3 9 3 14 0s9-3 14 0 9 3 13 0" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span><span><b>CargoFlow</b><small>Pakistan workspace</small></span></div>

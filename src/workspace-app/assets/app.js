@@ -7,10 +7,311 @@ const today=()=>new Date().toLocaleDateString('en-CA');
 const id=()=> (globalThis.crypto?.randomUUID?.()||('id'+Date.now()+Math.random().toString(36).slice(2)));
 const starter={company:{name:'Your Import & Export Company',address:'Karachi, Pakistan',email:'',phone:'',ntn:'',strn:'',currency:'USD'},parties:[],products:[],shipments:[],documents:[],rates:{},settings:{},counter:1};
 let db=load(),page='dashboard',editId=null,docType='commercial',lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}],sourceShipment='',partyMode='saved';
+
+// ===== API client =====
+const API = {
+  base: '/api',
+  async req(path, options={}) {
+    const res = await fetch(this.base + path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(options.headers||{}) },
+      credentials: 'include',
+    });
+    if (res.status === 401) { window.location.href = '/login'; return null; }
+    return res.json();
+  },
+  async get(path) { return this.req(path, { method: 'GET' }); },
+  async post(path, data) { return this.req(path, { method: 'POST', body: JSON.stringify(data) }); },
+  async patch(path, data) { return this.req(path, { method: 'PATCH', body: JSON.stringify(data) }); },
+  async delete(path) { return this.req(path, { method: 'DELETE' }); },
+};
+
+// ===== Parties / Products API =====
+const PartyAPI = {
+  async list() { return API.get('/parties'); },
+  async create(p) { return API.post('/parties', p); },
+  async update(id, p) { return API.patch(`/parties/${id}`, p); },
+  async delete(id) { return API.delete(`/parties/${id}`); },
+  async findSimilar(name, email, tax, phone) {
+    const params = new URLSearchParams({ name });
+    if (email) params.set('email', email);
+    if (tax) params.set('tax', tax);
+    if (phone) params.set('phone', phone);
+    return API.get(`/parties/find-similar?${params}`);
+  },
+};
+
+const ProductAPI = {
+  async list() { return API.get('/products'); },
+  async create(p) { return API.post('/products', p); },
+  async update(id, p) { return API.patch(`/products/${id}`, p); },
+  async delete(id) { return API.delete(`/products/${id}`); },
+  async findSimilar(description, hs_code) {
+    const params = new URLSearchParams({ description });
+    if (hs_code) params.set('hs_code', hs_code);
+    return API.get(`/products/find-similar?${params}`);
+  },
+};
+
+// ===== Auto-save / load =====
+async function loadWorkspace() {
+  const res = await API.get('/workspace');
+  if (res?.ok && res.data) {
+    const data = res.data;
+    db = { ...structuredClone(starter), ...data };
+    return db;
+  }
+  return load(); // fallback to localStorage
+}
+
+async function saveWorkspace() {
+  await API.post('/workspace', { data: db });
+  persist(); // keep localStorage as offline cache
+}
+
+// ===== Sync helpers =====
+async function syncParties() {
+  const res = await PartyAPI.list();
+  if (res?.ok && Array.isArray(res.data)) {
+    db.parties = res.data;
+    return true;
+  }
+  return false;
+}
+
+async function syncProducts() {
+  const res = await ProductAPI.list();
+  if (res?.ok && Array.isArray(res.data)) {
+    db.products = res.data;
+    return true;
+  }
+  return false;
+}
+
+// ===== Duplicate detection =====
+async function findSimilarParty(party) {
+  return PartyAPI.findSimilar(party.name, party.email, party.tax_registration, party.phone);
+}
+
+async function findSimilarProduct(product) {
+  return ProductAPI.findSimilar(product.description, product.hs_code);
+}
+
+// ===== Smart auto-fill for party dropdowns =====
+async function autoFillPartyFromDropdown(selectEl, role) {
+  const partyId = selectEl.value;
+  if (!partyId) return;
+  const party = db.parties.find(p => p.id === partyId);
+  if (!party) return;
+
+  // Populate the manual textarea for this role with formatted party details
+  const manualEl = document.getElementById(`manual${role.charAt(0).toUpperCase()+role.slice(1)}`);
+  if (manualEl) {
+    const parts = [
+      party.name,
+      party.address,
+      [party.city, party.country].filter(Boolean).join(' '),
+      party.contact_person ? `Contact: ${party.contact_person}` : '',
+      party.phone,
+      party.email,
+      party.tax_registration ? `Tax/NTN: ${party.tax_registration}` : '',
+      party.notes,
+    ].filter(Boolean);
+    manualEl.value = parts.join('\n');
+  }
+
+  // Store selected party ID on the form (hidden field)
+  const form = document.getElementById('docForm');
+  if (form) {
+    let hidden = form.querySelector(`[name="${role}Id"]`);
+    if (!hidden) {
+      hidden = document.createElement('input');
+      hidden.type = 'hidden'; hidden.name = `${role}Id`; form.appendChild(hidden);
+    }
+    hidden.value = partyId;
+  }
+  toast(`${role.charAt(0).toUpperCase()+role.slice(1)} details auto-filled`);
+}
+
+// ===== On document save: auto-save parties & products =====
+async function autoSavePartiesFromDocument(doc) {
+  // Core roles with manual textareas in the form
+  const manualRoles = ['shipper', 'consignee', 'notify'];
+  for (const role of manualRoles) {
+    const selectEl = document.querySelector(`select[name="${role}"].partySelect`);
+    const manualEl = document.getElementById(`manual${role.charAt(0).toUpperCase()+role.slice(1)}`);
+    if (!manualEl || !manualEl.value.trim()) continue;
+    // Only auto-save if no saved party is selected for this role
+    if (selectEl && selectEl.value) continue;
+
+    // Parse manual textarea: first non-empty line = name, rest = address
+    const lines = manualEl.value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    const name = lines[0];
+    const address = lines.slice(1).join('\n');
+
+    const partyData = {
+      name,
+      role: role.charAt(0).toUpperCase() + role.slice(1),
+      address,
+      city: '',
+      country: '',
+      contact_person: '',
+      phone: '',
+      email: '',
+      tax_registration: '',
+      notes: '',
+    };
+
+    // Check for duplicates
+    const similar = await findSimilarParty(partyData);
+    if (similar?.ok && similar.data?.length) {
+      const existing = similar.data[0];
+      const choice = await promptDuplicateParty(existing, partyData, role);
+      if (choice === 'use') {
+        setHiddenRoleId(role, existing.id);
+        selectEl && (selectEl.value = existing.id);
+        continue;
+      }
+      if (choice === 'update') {
+        await PartyAPI.update(existing.id, partyData);
+        await syncParties();
+        setHiddenRoleId(role, existing.id);
+        selectEl && (selectEl.value = existing.id);
+        continue;
+      }
+      // 'new' - fall through to create
+    }
+
+    // Create new party
+    const res = await PartyAPI.create(partyData);
+    if (res?.ok && res.data) {
+      db.parties.push(res.data);
+      setHiddenRoleId(role, res.data.id);
+      selectEl && (selectEl.value = res.data.id);
+      toast(`Saved ${role} to directory`);
+    }
+  }
+}
+
+function getVal(id) {
+  const el = document.getElementById(id);
+  return el ? el.value.trim() : '';
+}
+
+function setHiddenRoleId(role, id) {
+  const form = document.getElementById('docForm');
+  if (!form) return;
+  let hidden = form.querySelector(`[name="${role}Id"]`);
+  if (!hidden) {
+    hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = `${role}Id`;
+    form.appendChild(hidden);
+  }
+  hidden.value = id;
+}
+
+// ===== Duplicate party modal =====
+function promptDuplicateParty(existing, incoming, role) {
+  return new Promise(resolve => {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+      <div class="modal">
+        <h3>Party already exists</h3>
+        <p>A party named <b>${esc(existing.name)}</b> already exists in your directory.</p>
+        <div class="card" style="margin:12px 0;padding:12px">
+          <b>Existing:</b> ${esc(existing.name)} · ${esc(existing.country||'')} · ${esc(existing.email||'')} · ${esc(existing.tax_registration||'')}<br>
+          <b>Incoming:</b> ${esc(incoming.name)} · ${esc(incoming.country||'')} · ${esc(incoming.email||'')} · ${esc(incoming.tax_registration||'')}
+        </div>
+        <div class="form-actions">
+          <button class="btn" data-choice="use">Use existing</button>
+          <button class="btn outline" data-choice="update">Update existing</button>
+          <button class="btn ghost" data-choice="new">Save as new</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelectorAll('[data-choice]').forEach(btn => {
+      btn.onclick = () => {
+        modal.remove();
+        resolve(btn.dataset.choice);
+      };
+    });
+    // ESC to cancel = save as new
+    const onKey = e => { if (e.key==='Escape'){ document.removeEventListener('keydown',onKey); modal.remove(); resolve('new'); }};
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+// ===== Auto-save products from line items =====
+async function autoSaveProductsFromDocument(doc) {
+  const lines = doc.lines || [];
+  for (const line of lines) {
+    if (!line.description?.trim()) continue;
+    const productData = {
+      description: line.description.trim(),
+      hs_code: line.hs?.trim() || null,
+      unit: line.unit?.trim() || 'PCS',
+      default_price: Number(line.unitPrice) || 0,
+      currency: doc.currency || 'USD',
+      notes: line.notes?.trim() || null,
+    };
+    const similar = await findSimilarProduct(productData);
+    if (similar?.ok && similar.data?.length) {
+      const existing = similar.data[0];
+      const choice = await promptDuplicateProduct(existing, productData);
+      if (choice === 'use') {
+        line.productId = existing.id;
+        continue;
+      }
+      if (choice === 'update') {
+        await ProductAPI.update(existing.id, productData);
+        await syncProducts();
+        line.productId = existing.id;
+        continue;
+      }
+    }
+    const res = await ProductAPI.create(productData);
+    if (res?.ok && res.data) {
+      db.products.push(res.data);
+      line.productId = res.data.id;
+      toast('Saved product to library');
+    }
+  }
+}
+
+function promptDuplicateProduct(existing, incoming) {
+  return new Promise(resolve => {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+      <div class="modal">
+        <h3>Product already exists</h3>
+        <p>A product named <b>${esc(existing.description)}</b> already exists.</p>
+        <div class="card" style="margin:12px 0;padding:12px">
+          <b>Existing:</b> ${esc(existing.description)} · HS: ${esc(existing.hs_code||'')}<br>
+          <b>Incoming:</b> ${esc(incoming.description)} · HS: ${esc(incoming.hs_code||'')}
+        </div>
+        <div class="form-actions">
+          <button class="btn" data-choice="use">Use existing</button>
+          <button class="btn outline" data-choice="update">Update existing</button>
+          <button class="btn ghost" data-choice="new">Save as new</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelectorAll('[data-choice]').forEach(btn => {
+      btn.onclick = () => { modal.remove(); resolve(btn.dataset.choice); };
+    });
+    const onKey = e => { if (e.key==='Escape'){ document.removeEventListener('keydown',onKey); modal.remove(); resolve('new'); }};
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 const DOCS={commercial:{title:'Commercial Invoice',prefix:'CI',subtitle:'Final goods invoice'},proforma:{title:'Proforma Invoice',prefix:'PI',subtitle:'Quotation / pre-shipment invoice'},packing:{title:'Packing List',prefix:'PL',subtitle:'Package and weight details'},bl:{title:'Bill of Lading',prefix:'BL',subtitle:'Preparation worksheet — not a carrier-issued BL'},gd:{title:'Goods Declaration',prefix:'GD',subtitle:'Pakistan customs preparation worksheet'},do:{title:'Delivery Order',prefix:'DO',subtitle:'Delivery instructions / preparation worksheet'},booking:{title:'Booking / Shipping Instructions',prefix:'SI',subtitle:'Vessel booking details'},origin:{title:'Certificate of Origin Worksheet',prefix:'CO',subtitle:'Reference only — not an issued certificate'}};
 const CURRENCIES=['USD','PKR','AED','SAR','EUR','GBP','CNY','JPY','CAD','AUD','SGD','TRY','CHF','INR'];
 function load(){try{let x=JSON.parse(localStorage.getItem(KEY));return x&&typeof x==='object'?{...structuredClone(starter),...x}:structuredClone(starter)}catch{return structuredClone(starter)}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch{toast('Local storage is full or blocked. Export a backup now.');return false}}
+function persist(){let ok=true;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{toast('Local storage is full or blocked. Export a backup now.');ok=false}if (persist.debounce) clearTimeout(persist.debounce);persist.debounce = setTimeout(saveWorkspace, 800);return ok;}
 function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))}
 const money=(n,c='USD')=>`${c} ${Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const N=v=>Number(v)||0; const $=(q,el=document)=>el.querySelector(q);
@@ -31,10 +332,10 @@ function dashboard(){return `${title('Welcome to CargoFlow','Your complete Pakis
 <div class="stats"><div class="stat"><div><div class="stat-label">Saved parties</div><h3>${db.parties.length}</h3><small>Shippers, buyers & agents</small></div><div class="stat-icon">♧</div></div><div class="stat"><div><div class="stat-label">Shipments</div><h3>${db.shipments.length}</h3><small>Tracked in workspace</small></div><div class="stat-icon">▤</div></div><div class="stat"><div><div class="stat-label">Documents</div><h3>${db.documents.length}</h3><small>Saved drafts and records</small></div><div class="stat-icon">▣</div></div><div class="stat"><div><div class="stat-label">Saved products</div><h3>${db.products.length}</h3><small>Reusable goods details</small></div><div class="stat-icon">⬡</div></div></div>
 <div class="section-head" id="moduleAnchor"><h2>Documents & tools</h2><span class="muted">Select a tool to start working</span></div><div class="module-grid">${modules.map(([t,d,icon,p])=>`<button class="module" data-act="module" data-target="${p}"><div class="module-icon">${icon}</div><h3>${t}</h3><p>${d}</p></button>`).join('')}</div><div class="section-head"><h2>Recent documents</h2><button class="link-btn" data-page="documents">View all →</button></div>${card('',recent().length?tableDocs(recent()):empty('Nothing saved yet','Your recently saved invoices, BLs and other documents will appear here.'))}<div class="hint warning">Your business records are saved to your private CargoFlow account and sync across your devices. Export a backup regularly from Settings. Avoid entering sensitive personal or banking information on shared computers.</div>`}
 function partySelectOptions(role,current=''){return [['','— Select a saved party —'],...db.parties.map(p=>[p.id,`${p.name} · ${p.country||'No country'}`])];}
-function parties(){return `${title('Party directory','Save companies once and reuse them in any document.',button('＋ Add party','newParty'))}${button('Export PDF','exportPartiesPdf','outline')}${button('Export Excel','exportPartiesExcel','outline')}${button('Export CSV','exportParties','outline')}${card('Saved companies',db.parties.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Country</th><th>Roles</th><th>Email / Phone</th><th>Action</th></tr></thead><tbody>${db.parties.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="soft">${esc(p.address)}</span></td><td>${esc(p.country||'—')}</td><td><span class="chip blue">${esc(p.role||'Any')}</span></td><td>${esc(p.email||'—')}<br>${esc(p.phone||'')}</td><td>${button('Edit','editParty','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteParty','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No saved parties','Add a shipper, consignee or notify party to enable document auto-fill.'))}<div class="hint">A company may be selected as shipper, consignee or notify party regardless of its suggested role. All saved contact details will fill automatically.</div>`}
-function partyForm(){let p=db.parties.find(x=>x.id===editId)||{};return `${title(p.id?'Edit party':'Add a new party','Save full company information for automatic reuse.',button('← Back','goParties','outline'))}<form class="form-panel card" id="partyForm"><div class="form-grid">${field('Legal company name *','name',p.name,'text','required')}${sel('Default role','role',['Any','Shipper','Consignee','Notify party','Shipping agent','Supplier','Buyer'],p.role||'Any')}${area('Full address','address',p.address,'span2')}${field('Country','country',p.country||'Pakistan')}${field('City / province','city',p.city)}${field('Contact person','contact',p.contact)}${field('Telephone / WhatsApp','phone',p.phone)}${field('Email','email',p.email,'email')}${field('Tax / NTN / registration','tax',p.tax)}${area('Internal notes','notes',p.notes,'span2')}</div><div class="form-actions">${button('Save party','saveParty')}${button('Cancel','goParties','outline')}</div></form>`}
-function products(){return `${title('Product library','Build a reusable catalog of descriptions, HS codes and units.',button('＋ Add product','newProduct'))}${button('Export PDF','exportProductsPdf','outline')}${button('Export Excel','exportProductsExcel','outline')}${card('Saved goods',db.products.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Goods description</th><th>HS / PCT code</th><th>Unit</th><th>Default price</th><th>Actions</th></tr></thead><tbody>${db.products.map(p=>`<tr><td><b>${esc(p.description)}</b></td><td>${esc(p.hs||'—')}</td><td>${esc(p.unit||'PCS')}</td><td>${money(p.price,p.currency||'USD')}</td><td>${button('Edit','editProduct','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteProduct','danger sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No products saved yet','Create goods descriptions to reuse with a single selection.'))}`}
-function productForm(){let p=db.products.find(x=>x.id===editId)||{};return `${title(p.id?'Edit product':'Add product','Reuse descriptions in invoices, BLs and packing lists.',button('← Back','goProducts','outline'))}<form class="card form-panel" id="productForm"><div class="form-grid">${area('Description of goods *','description',p.description,'span2')}${field('HS / PCT code','hs',p.hs)}${sel('Unit','unit',['PCS','KG','MT','TON','SET','CTN','BOX','CBM','L','M','ROLL','BAG'],p.unit||'PCS')}${field('Default unit price','price',p.price||0,'number','step="0.0001" min="0"')}${currencySel('currency',p.currency||'USD')}${area('Notes / specification','notes',p.notes,'span2')}</div><div class="form-actions">${button('Save product','saveProduct')}${button('Cancel','goProducts','outline')}</div></form>`}
+function parties(){return `${title('Party directory','Save companies once and reuse them in any document.',button('＋ Add party','newParty'))}${button('Export PDF','exportPartiesPdf','outline')}${button('Export Excel','exportPartiesExcel','outline')}${button('Export CSV','exportParties','outline')}<div class="form-actions" style="margin-bottom:12px">${button('Sync from cloud','syncParties','ghost')}${button('Push to cloud','pushParties','ghost')}</div>${card('Saved companies',db.parties.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Country</th><th>Roles</th><th>Email / Phone</th><th>Fav</th><th>Action</th></tr></thead><tbody>${db.parties.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="soft">${esc(p.address||'')}</span></td><td>${esc(p.country||'—')}</td><td><span class="chip blue">${esc(p.role||'Any')}</span></td><td>${esc(p.email||'—')}<br>${esc(p.phone||'')}</td><td>${p.is_favorite ? '★' : '☆'}</td><td>${button('Edit','editParty','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteParty','danger sm',`data-id="${p.id}"`)} ${button(p.is_favorite?'Unfav':'Fav','toggleFavParty','sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No saved parties','Add a shipper, consignee or notify party to enable document auto-fill.'))}<div class="hint">A company may be selected as shipper, consignee, notify, buyer, seller, importer, exporter, supplier, manufacturer or freight forwarder. Changes sync to cloud automatically.</div>`}
+function partyForm(){let p=db.parties.find(x=>x.id===editId)||{};let roles=['Shipper','Consignee','Notify','Buyer','Seller','Importer','Exporter','Supplier','Manufacturer','Forwarder','Any'];return `${title(editId?'Edit party':'Add party','Fields marked with * are required.')}<form id="partyForm"><div class="form-grid">${field('Company name *','name',p.name||'','text','required')}${sel('Role *','role',roles.map(r=>[r,r]),p.role||'Any','required')}${area('Address','address',p.address||'')}${field('City','city',p.city||'')}${field('Country','country',p.country||'')}${field('Contact person','contact_person',p.contact_person||'')}${field('Phone','phone',p.phone||'')}${field('Email','email',p.email||'','email')}${field('Tax registration / NTN','tax_registration',p.tax_registration||'')}${area('Notes','notes',p.notes||'')}</div><div class="form-actions">${button(editId?'Update party':'Save party','saveParty')}${button('Cancel','goParties','outline')}${editId?button('Delete','deletePartyConfirm','danger'):''}</div></form>`}
+function products(){return `${title('Product library','Save product descriptions, HS codes and default prices for quick line-item entry.',button('＋ Add product','newProduct'))}${button('Export PDF','exportProductsPdf','outline')}${button('Export Excel','exportProductsExcel','outline')}${button('Import Excel','importProducts','outline')}<div class="form-actions" style="margin-bottom:12px">${button('Sync from cloud','syncProducts','ghost')}${button('Push to cloud','pushProducts','ghost')}</div>${card('Saved products',db.products.length?`<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Description</th><th>HS/PCT</th><th>Unit</th><th>Default price</th><th>Fav</th><th>Action</th></tr></thead><tbody>${db.products.map((p,idx)=>`<tr><td>${idx+1}</td><td><b>${esc(p.description.slice(0,80))}</b></td><td>${esc(p.hs_code||'')}</td><td>${esc(p.unit||'PCS')}</td><td>${money(p.default_price, p.currency)}</td><td>${p.is_favorite ? '★' : '☆'}</td><td>${button('Edit','editProduct','outline sm',`data-id="${p.id}"`)} ${button('Delete','deleteProduct','danger sm',`data-id="${p.id}"`)} ${button(p.is_favorite?'Unfav':'Fav','toggleFavProduct','sm',`data-id="${p.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No saved products','Add a product to enable quick line-item entry.'))}<div class="hint">Products sync across all document types. Default prices and HS codes auto-fill when you select a product in a line item.</div>`}
+function productForm(){let p=db.products.find(x=>x.id===editId)||{};return `${title(editId?'Edit product':'Add product','Fields marked with * are required.')}<form id="productForm"><div class="form-grid">${field('Description *','description',p.description||'','text','required')}${field('HS / PCT code','hs_code',p.hs_code||'')}${field('Unit','unit',p.unit||'PCS')}${field('Default price','default_price',p.default_price||0,'number','step="0.01" min="0"')}${field('Currency','currency',p.currency||'USD')}${field('Model #','model_number',p.model_number||'')}${field('Brand','brand',p.brand||'')}${field('Country of origin','country_of_origin',p.country_of_origin||'')}${field('Net weight (kg)','net_weight_kg',p.net_weight_kg||'','number','step="0.001"')}${field('Gross weight (kg)','gross_weight_kg',p.gross_weight_kg||'','number','step="0.001"')}${field('Package type','package_type',p.package_type||'')}${field('Dimensions (cm)','dimensions_cm',p.dimensions_cm||'')}${field('CBM','cbm',p.cbm||'','number','step="0.0001"')}${area('Notes','notes',p.notes||'')}</div><div class="form-actions">${button(editId?'Update product':'Save product','saveProduct')}${button('Cancel','goProducts','outline')}${editId?button('Delete','deleteProductConfirm','danger'):''}</div></form>`}
 function shipments(){return `${title('Shipments','Link documents and parties to each shipment.',button('＋ New shipment','newShipment'))}${button('Export PDF','exportShipmentsPdf','outline')}${button('Export Excel','exportShipmentsExcel','outline')}${card('Shipment register',db.shipments.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Reference</th><th>Vessel / voyage</th><th>POL → POD</th><th>ETD / ETA</th><th>Status</th><th>Actions</th></tr></thead><tbody>${db.shipments.slice().reverse().map(s=>`<tr><td><b>${esc(s.ref||'Untitled')}</b><br><span class="soft">${esc(s.container||'')}</span></td><td>${esc(s.vessel||'—')} / ${esc(s.voyage||'—')}</td><td>${esc(s.pol||'—')} → ${esc(s.pod||'—')}</td><td>${esc(s.etd||'—')} / ${esc(s.eta||'—')}</td><td><span class="chip">${esc(s.status||'Planning')}</span></td><td>${button('Edit','editShipment','outline sm',`data-id="${s.id}"`)} ${button('Use for invoice','shipToDoc','ghost sm',`data-id="${s.id}"`)} ${button('Delete','deleteShipment','danger sm',`data-id="${s.id}"`)}</td></tr>`).join('')}</tbody></table></div>`:empty('No shipments yet','Create a shipment record to reuse vessel, container, port, party and date fields.'))}`}
 function shipmentsOpts(cur=''){return [['','— Optional: choose shipment —'],...db.shipments.map(s=>[s.id,(s.ref||'Shipment')+' · '+(s.vessel||'No vessel')])]}
 function shipmentForm(){let s=db.shipments.find(x=>x.id===editId)||{};return `${title(s.id?'Edit shipment':'Create shipment','Keep vessel, ports, ETD, ETA and container details together.',button('← Back','goShipments','outline'))}<form class="card form-panel" id="shipmentForm"><div class="form-grid three">${field('Shipment reference *','ref',s.ref||'SHIP-'+String(db.shipments.length+1).padStart(4,'0'),'text','required')}${sel('Status','status',['Planning','Booked','In transit','Arrived','Cleared','Delivered'],s.status||'Planning')}${field('BL / booking number','blNo',s.blNo)}${sel('Shipper','shipper',partySelectOptions(),s.shipper)}${sel('Consignee','consignee',partySelectOptions(),s.consignee)}${sel('Notify party','notify',partySelectOptions(),s.notify)}${field('Vessel name','vessel',s.vessel)}${field('Voyage number','voyage',s.voyage)}${field('Shipping line / agent','shippingLine',s.shippingLine)}${field('Port of loading (POL)','pol',s.pol)}${field('Port of discharge (POD)','pod',s.pod)}${field('Place of delivery','delivery',s.delivery)}${field('ETD','etd',s.etd,'date')}${field('ETA','eta',s.eta,'date')}${field('Booking date','bookingDate',s.bookingDate,'date')}${field('Container number(s)','container',s.container)}${field('Seal number(s)','seal',s.seal)}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Breakbulk','Other'],s.containerType||'20GP')}${field('Gross weight (KG)','grossWeight',s.grossWeight,'number','min="0" step="0.001"')}${field('Net weight (KG)','netWeight',s.netWeight,'number','min="0" step="0.001"')}${field('Packages','packages',s.packages,'number','min="0"')}${area('Goods description','goods',s.goods,'span3')}${area('Additional notes','notes',s.notes,'span3')}</div><div class="form-actions">${button('Save shipment','saveShipment')}${button('Cancel','goShipments','outline')}</div></form>`}
@@ -42,8 +343,16 @@ function documents(){return `${title('Documents','Create, save, duplicate and pr
 function tableDocs(arr){return `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Customer</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>`<tr><td><span class="chip blue">${esc(DOCS[d.type]?.title||d.type)}</span></td><td><b>${esc(d.number)}</b></td><td>${esc(d.date||'—')}</td><td>${esc(partyName(d.consignee)||d.manualConsignee||'—')}</td><td>${d.type==='commercial'||d.type==='proforma'?money((d.lines||[]).reduce((t,l)=>t+N(l.qty)*N(l.unitPrice),0),d.currency):'—'}</td><td>${button('Open','editDoc','outline sm',`data-id="${d.id}"`)} ${button('Print','printDoc','ghost sm',`data-id="${d.id}"`)} ${button('Copy','duplicateDoc','outline sm',`data-id="${d.id}"`)} ${button('Delete','deleteDoc','danger sm',`data-id="${d.id}"`)}</td></tr>`).join('')}</tbody></table></div>`}
 function partyName(pid){return db.parties.find(x=>x.id===pid)?.name||''}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
-function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0}];return `${title(editId?'Edit '+DOCS[type].title:'New '+DOCS[type].title,DOCS[type].subtitle,button('← Documents','goDocs','outline'))}<form class="card form-panel" id="docForm"><input name="type" type="hidden" value="${type}"><div class="hint" style="margin-bottom:21px">Select a saved shipment and parties to reuse details. You can also type any party's information manually. The sample fields are editable; carrier-issued BLs, customs GDs and official certificates must be completed/issued through authorized channels.</div><div class="form-grid three">${sel('Link to shipment','shipment',shipmentsOpts(),v('shipment',sf?.id||''),'', 'data-change="shipment"')}${field('Document / reference number *','number',v('number',DOCS[type].prefix+'-'+String(db.counter).padStart(5,'0')),'text','required')}${field('Date','date',v('date',today()),'date')}${currencySel('currency',cur)}${field('Invoice / shipment reference','reference',v('reference',sf?.ref||''))}${sel('Incoterm','incoterm',['FOB','CFR','CIF','EXW','FCA','CPT','CIP','DAP','DPU','DDP','Other'],v('incoterm','FOB'))}</div>
-<h4 class="page-subheading">Companies and contacts</h4><div class="form-grid three">${sel('Shipper / exporter','shipper',partySelectOptions(),v('shipper'))}${sel('Consignee / buyer','consignee',partySelectOptions(),v('consignee'))}${sel('Notify party','notify',partySelectOptions(),v('notify'))}${area('Manual shipper details','manualShipper',v('manualShipper'))}${area('Manual consignee details','manualConsignee',v('manualConsignee'))}${area('Manual notify party details','manualNotify',v('manualNotify'))}</div><div class="split-note">Choose a saved party, or leave the selection blank and enter company name, address, phone and email in the manual box. Saved company details are printed automatically.</div>
+function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0}];
+
+// Helper for party dropdowns with auto-fill support
+function partySel(label, name, role, value) {
+  const opts = partySelectOptions(role, value).map(([val, lab]) => `<option value="${esc(val)}" ${String(val)===String(value)?'selected':''}>${esc(lab)}</option>`).join('');
+  return `<div class="field"><label for="f_${esc(name)}">${label}</label><select id="f_${esc(name)}" name="${esc(name)}" class="partySelect" data-role="${role}">${opts}</select></div>`;
+}
+
+return `${title(editId?'Edit '+DOCS[type].title:'New '+DOCS[type].title,DOCS[type].subtitle,button('← Documents','goDocs','outline'))}<form class="card form-panel" id="docForm"><input name="type" type="hidden" value="${type}"><div class="hint" style="margin-bottom:21px">Select a saved shipment and parties to reuse details. You can also type any party's information manually. The sample fields are editable; carrier-issued BLs, customs GDs and official certificates must be completed/issued through authorized channels.</div><div class="form-grid three">${sel('Link to shipment','shipment',shipmentsOpts(),v('shipment',sf?.id||''),'', 'data-change="shipment"')}${field('Document / reference number *','number',v('number',DOCS[type].prefix+'-'+String(db.counter).padStart(5,'0')),'text','required')}${field('Date','date',v('date',today()),'date')}${currencySel('currency',cur)}${field('Invoice / shipment reference','reference',v('reference',sf?.ref||''))}${sel('Incoterm','incoterm',['FOB','CFR','CIF','EXW','FCA','CPT','CIP','DAP','DPU','DDP','Other'],v('incoterm','FOB'))}</div>
+<h4 class="page-subheading">Companies and contacts</h4><div class="form-grid three">${partySel('Shipper / exporter','shipper','shipper',v('shipper'))}${partySel('Consignee / buyer','consignee','consignee',v('consignee'))}${partySel('Notify party','notify','notify',v('notify'))}${area('Manual shipper details','manualShipper',v('manualShipper'))}${area('Manual consignee details','manualConsignee',v('manualConsignee'))}${area('Manual notify party details','manualNotify',v('manualNotify'))}</div><div class="split-note">Choose a saved party, or leave the selection blank and enter company name, address, phone and email in the manual box. Saved company details are printed automatically.</div>
 <h4 class="page-subheading">Shipping & reference information</h4><div class="form-grid three">${field('Vessel name','vessel',v('vessel'))}${field('Voyage','voyage',v('voyage'))}${field('Shipping line','shippingLine',v('shippingLine'))}${field('Port of loading','pol',v('pol'))}${field('Port of discharge','pod',v('pod'))}${field('Final place of delivery','delivery',v('delivery'))}${field('ETD','etd',v('etd'),'date')}${field('ETA','eta',v('eta'),'date')}${field('BL / booking number','blNo',v('blNo'))}${field('Container number(s)','container',v('container'))}${field('Seal number(s)','seal',v('seal'))}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Other'],v('containerType','20GP'))}${field('Gross weight KG','grossWeight',v('grossWeight'),'number','step="0.001"')}${field('Net weight KG','netWeight',v('netWeight'),'number','step="0.001"')}${field('Total packages','packages',v('packages'),'number')}</div>
 ${type==='gd'?`<h4 class="page-subheading">Pakistan GD reference fields (editable worksheet)</h4><div class="form-grid three">${field('GD / declaration reference','gdRef',v('gdRef'))}${field('Collectorate / customs station','collectorate',v('collectorate'))}${field('Customs agent / license','agent',v('agent'))}${field('Importer / exporter NTN','ntn',v('ntn'))}${field('STRN / sales tax','strn',v('strn'))}${field('IGM / EGM number','igm',v('igm'))}${field('Country of origin','originCountry',v('originCountry'))}${field('Assessable value PKR','assessable',v('assessable'),'number','step="0.01"')}${field('Duty / taxes PKR','duty',v('duty'),'number','step="0.01"')}</div><div class="hint warning" style="margin-top:15px">This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.</div>`:''}
 ${type==='do'?`<h4 class="page-subheading">Cargo delivery</h4><div class="form-grid three">${field('DO number','doNumber',v('doNumber'))}${field('Release / valid until','validUntil',v('validUntil'),'date')}${field('Delivery agent / terminal','terminal',v('terminal'))}</div>`:''}
@@ -121,57 +430,695 @@ function buildStyledXLSX(sheets){
 // Style index constants for readability
 const STYLE={TITLE:1,HEADER:2,SECTION:3,NUMBER:4,TOTAL:5,HEADER_NUM:6,DEFAULT:0};
 
-async function exportExcel(d){
-  try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
-    const co=db.company
-    const type=DOCS[d.type]?.title||d.type
-    const rows=[]
-    const styles=[]
-    let r=0
-    rows[r]=[co.name]; styles[r]=[{style:STYLE.TITLE}]; r++
-    rows[r]=[co.address||'']; styles[r]=[{style:STYLE.DEFAULT}]; r++
-    rows[r]=[`${co.phone||''} ${co.email||''}`.trim()]; styles[r]=[{style:STYLE.DEFAULT}]; r++
-    if(co.ntn){rows[r]=[`NTN: ${co.ntn}`]; styles[r]=[{style:STYLE.DEFAULT}]; r++}
-    rows[r]=[]; styles[r]=[]; r++
-    rows[r]=[type.toUpperCase()]; styles[r]=[{style:STYLE.TITLE}]; r++
-    rows[r]=[`Ref: ${d.number||''}`]; styles[r]=[{style:STYLE.SECTION}]; r++
-    rows[r]=[`Date: ${d.date||''}`]; styles[r]=[{style:STYLE.SECTION}]; r++
-    rows[r]=[`Currency: ${d.currency||'USD'}`]; styles[r]=[{style:STYLE.SECTION}]; r++
-    rows[r]=[]; styles[r]=[]; r++
-    rows[r]=['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.SECTION},{style:STYLE.SECTION}]; r++
-    const shipper=db.parties.find(x=>x.id===d.shipper)
-    const consignee=db.parties.find(x=>x.id===d.consignee)
-    const notify=db.parties.find(x=>x.id===d.notify)
-    const sp=shipper?`${shipper.name}\n${shipper.address||''}\n${shipper.city||''} ${shipper.country||''}\n${shipper.phone||''}\n${shipper.email||''}\n${shipper.tax?'Tax/NTN: '+shipper.tax:''}`:d.manualShipper||'—'
-    const cn=consignee?`${consignee.name}\n${consignee.address||''}\n${consignee.city||''} ${consignee.country||''}\n${consignee.phone||''}\n${consignee.email||''}\n${consignee.tax?'Tax/NTN: '+consignee.tax:''}`:d.manualConsignee||'—'
-    const np=notify?`${notify.name}\n${notify.address||''}\n${notify.city||''} ${notify.country||''}\n${notify.phone||''}\n${notify.email||''}\n${notify.tax?'Tax/NTN: '+notify.tax:''}`:d.manualNotify||'—'
-    rows[r]=[sp, cn, np]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]; r++
-    rows[r]=[]; styles[r]=[]; r++
-    const refData=[['Shipment reference',d.reference],['Vessel / voyage',`${d.vessel||''} ${d.voyage||''}`.trim()],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',`${d.etd||''} / ${d.eta||''}`.trim()],['BL / booking',d.blNo],['Container / type',`${d.container||''} ${d.containerType||''}`.trim()],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',`${d.grossWeight||''} / ${d.netWeight||''}`.trim()],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1])
-    refData.forEach(([label,val])=>{rows[r]=[label,val]; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++;})
-    rows[r]=[]; styles[r]=[]; r++
-    if((d.lines||[]).length){
-      rows[r]=['#','Description of goods','HS code','Qty','Unit','Unit price','Gross KG','Packages','Amount']; styles[r]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; r++
-      d.lines.forEach((l,i)=>{
-        rows[r]=[i+1,l.description,l.hs,N(l.qty),l.unit,N(l.unitPrice),N(l.weight),N(l.packages),N(l.qty)*N(l.unitPrice)]
-        styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER}]
-        r++
-      })
-      const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
-      rows[r]=['','','','','','Total','','',total]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.HEADER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.TOTAL}]; r++
+// ============================================================================
+// PROFESSIONAL EXCELJS-BASED EXPORT ENGINE
+// ============================================================================
+// Centralized formatting constants matching PDF design
+const EXCEL_THEME = {
+  // Colors matching PDF design (teal-blue theme)
+  colors: {
+    teal: '008080',
+    tealLight: 'E0F2F1',
+    tealDark: '006060',
+    white: 'FFFFFF',
+    black: '000000',
+    gray: 'F5F5F5',
+    darkGray: '757575',
+    border: 'BDBDBD',
+    headerBg: '008080',
+    headerFont: 'FFFFFF',
+    altRow: 'F9F9F9',
+    totalBg: 'E8F5E9',
+  },
+  fonts: {
+    company: { name: 'Calibri', size: 16, bold: true, color: { argb: '008080' } },
+    companySmall: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+    title: { name: 'Calibri', size: 18, bold: true, color: { argb: '008080' } },
+    sectionHeader: { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFF' } },
+    label: { name: 'Calibri', size: 10, bold: true, color: { argb: '333333' } },
+    value: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+    tableHeader: { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFF' } },
+    tableCell: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+    tableCellCenter: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+    tableCellRight: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+    totalLabel: { name: 'Calibri', size: 10, bold: true, color: { argb: '1B5E20' } },
+    totalValue: { name: 'Calibri', size: 10, bold: true, color: { argb: '1B5E20' } },
+    remarks: { name: 'Calibri', size: 10, color: { argb: '333333' } },
+  },
+  fills: {
+    teal: { type: 'pattern', pattern: 'solid', fgColor: { argb: '008080' }, bgColor: { argb: '008080' } },
+    tealLight: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'E0F2F1' }, bgColor: { argb: 'E0F2F1' } },
+    gray: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F5F5F5' }, bgColor: { argb: 'F5F5F5' } },
+    altRow: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F9F9F9' }, bgColor: { argb: 'F9F9F9' } },
+    totalBg: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'E8F5E9' }, bgColor: { argb: 'E8F5E9' } },
+    white: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF' }, bgColor: { argb: 'FFFFFF' } },
+    sectionHeader: { type: 'pattern', pattern: 'solid', fgColor: { argb: '008080' }, bgColor: { argb: '008080' } },
+  },
+  borders: {
+    thin: { style: 'thin', color: { argb: 'BDBDBD' } },
+    medium: { style: 'medium', color: { argb: '008080' } },
+    bottom: { style: 'medium', color: { argb: '008080' } },
+    doubleBottom: { style: 'double', color: { argb: '008080' } },
+  },
+  alignment: {
+    center: { horizontal: 'center', vertical: 'middle', wrapText: true },
+    centerWrap: { horizontal: 'center', vertical: 'middle', wrapText: true },
+    left: { horizontal: 'left', vertical: 'middle', wrapText: true },
+    leftTop: { horizontal: 'left', vertical: 'top', wrapText: true },
+    right: { horizontal: 'right', vertical: 'middle', wrapText: true },
+  },
+  numberFormats: {
+    integer: '#,##0',
+    decimal: '#,##0.00',
+    currency: '#,##0.00',
+    percent: '0.00%',
+  }
+};
+
+// Reusable style builder - returns functions that create fresh style objects each time
+// to avoid ExcelJS style mutation issues
+function createStyles(workbook) {
+  const s = EXCEL_THEME;
+  
+  const baseBorder = {
+    top: s.borders.thin,
+    bottom: s.borders.thin,
+    left: s.borders.thin,
+    right: s.borders.thin,
+  };
+  
+  const sectionHeaderBorder = {
+    top: s.borders.thin,
+    bottom: s.borders.thin,
+    left: s.borders.thin,
+    right: s.borders.thin,
+  };
+  
+  const tableHeaderBorder = {
+    top: s.borders.thin,
+    bottom: s.borders.medium,
+    left: s.borders.thin,
+    right: s.borders.thin,
+  };
+  
+  const totalBorder = {
+    top: s.borders.doubleBottom || s.borders.medium,
+    bottom: s.borders.doubleBottom || s.borders.medium,
+    left: s.borders.thin,
+    right: s.borders.thin,
+  };
+  
+  // Return functions that create fresh styles on each call
+  return {
+    company: () => workbook.createStyle({
+      font: { ...s.fonts.company },
+      alignment: { ...s.alignment.center },
+      fill: { ...s.fills.white },
+    }),
+    
+    companySmall: () => workbook.createStyle({
+      font: { ...s.fonts.companySmall },
+      alignment: { ...s.alignment.center },
+      fill: { ...s.fills.white },
+    }),
+    
+    title: () => workbook.createStyle({
+      font: { ...s.fonts.title },
+      alignment: { ...s.alignment.center },
+      fill: { ...s.fills.white },
+    }),
+    
+    sectionHeader: () => workbook.createStyle({
+      font: { ...s.fonts.sectionHeader },
+      fill: { ...s.fills.sectionHeader },
+      alignment: { ...s.alignment.center },
+      border: { ...sectionHeaderBorder },
+    }),
+    
+    refLabel: (isAlt = false) => workbook.createStyle({
+      font: { ...s.fonts.label },
+      alignment: { ...s.alignment.left },
+      border: { ...baseBorder },
+      fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.gray },
+    }),
+    
+    refValue: (isAlt = false) => workbook.createStyle({
+      font: { ...s.fonts.value },
+      alignment: { ...s.alignment.left },
+      border: { ...baseBorder },
+      fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
+    }),
+    
+    tableHeader: () => workbook.createStyle({
+      font: { ...s.fonts.tableHeader },
+      fill: { ...s.fills.header },
+      alignment: { ...s.alignment.centerWrap },
+      border: { ...tableHeaderBorder },
+    }),
+    
+    tableCell: (isAlt = false) => workbook.createStyle({
+      font: { ...s.fonts.tableCell },
+      alignment: { ...s.alignment.leftTop },
+      border: { ...baseBorder },
+      fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
+    }),
+    
+    tableCellCenter: (isAlt = false) => workbook.createStyle({
+      font: { ...s.fonts.tableCell },
+      alignment: { ...s.alignment.centerWrap },
+      border: { ...baseBorder },
+      fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
+      numFmt: s.numberFormats.integer,
+    }),
+    
+    tableCellRight: (isAlt = false) => workbook.createStyle({
+      font: { ...s.fonts.tableCell },
+      alignment: { ...s.alignment.right },
+      border: { ...baseBorder },
+      fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
+      numFmt: s.numberFormats.currency,
+    }),
+    
+    totalLabel: () => workbook.createStyle({
+      font: { ...s.fonts.total },
+      fill: { ...s.fills.total },
+      alignment: { ...s.alignment.left },
+      border: { ...totalBorder },
+    }),
+    
+    totalValue: () => workbook.createStyle({
+      font: { ...s.fonts.total },
+      fill: { ...s.fills.total },
+      alignment: { ...s.alignment.right },
+      border: { ...totalBorder },
+      numFmt: s.numberFormats.currency,
+    }),
+    
+    label: () => workbook.createStyle({
+      font: { ...s.fonts.label },
+      alignment: { ...s.alignment.left },
+      fill: { ...s.fills.gray },
+      border: { ...baseBorder },
+    }),
+    
+    value: () => workbook.createStyle({
+      font: { ...s.fonts.value },
+      alignment: { ...s.alignment.left },
+      fill: { ...s.fills.white },
+      border: { ...baseBorder },
+    }),
+    
+    remarks: () => workbook.createStyle({
+      font: { ...s.fonts.value },
+      alignment: { ...s.alignment.leftTop },
+      fill: { ...s.fills.white },
+      border: { ...baseBorder },
+    }),
+  };
+}
+
+// Helper to format party address for Excel
+function formatPartyForExcel(party, manualText) {
+  if (manualText) return manualText;
+  if (!party) return '';
+  const parts = [
+    party.name || '',
+    party.address || '',
+    party.city ? `${party.city}${party.state ? ', ' + party.state : ''}${party.postalCode ? ' ' + party.postalCode : ''}` : '',
+    party.country || '',
+    party.phone ? `Tel: ${party.phone}` : '',
+    party.email ? `Email: ${party.email}` : '',
+    party.tax_registration ? `Tax ID: ${party.tax_registration}` : '',
+  ];
+  return parts.filter(Boolean).join('\n');
+}
+
+// Document-specific configuration for Excel exports
+function getDocumentConfig(docType) {
+  const configs = {
+    commercial: {
+      sheetName: 'Commercial Invoice',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 14, 12, 12, 16], // 9 columns
+      partyHeaders: ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'],
+      showAmountColumn: true,
+    },
+    proforma: {
+      sheetName: 'Proforma Invoice',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 14, 12, 12, 16], // 9 columns
+      partyHeaders: ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'],
+      showAmountColumn: true,
+    },
+    packing: {
+      sheetName: 'Packing List',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 12, 12, 14], // 8 columns (no unit price/amount)
+      partyHeaders: ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Gross KG', 'Packages', 'Measurement'],
+      showAmountColumn: false,
+    },
+    bl: {
+      sheetName: 'Bill of Lading',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 14, 12, 12, 16], // 9 columns
+      partyHeaders: ['SHIPPER', 'CONSIGNEE', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'],
+      showAmountColumn: true,
+    },
+    gd: {
+      sheetName: 'Goods Declaration',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 14, 12, 12, 16], // 9 columns
+      partyHeaders: ['EXPORTER', 'CONSIGNEE', 'DECLARANT'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'],
+      showAmountColumn: true,
+    },
+    do: {
+      sheetName: 'Delivery Order',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 12, 12, 14], // 8 columns
+      partyHeaders: ['SHIPPER', 'CONSIGNEE', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Gross KG', 'Packages', 'Measurement'],
+      showAmountColumn: false,
+    },
+    booking: {
+      sheetName: 'Shipping Instructions',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 14, 12, 12, 16], // 9 columns
+      partyHeaders: ['SHIPPER', 'CONSIGNEE', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'],
+      showAmountColumn: true,
+    },
+    origin: {
+      sheetName: 'Certificate of Origin',
+      orientation: 'portrait',
+      colWidths: [6, 45, 15, 10, 10, 12, 12, 14], // 8 columns
+      partyHeaders: ['EXPORTER', 'CONSIGNEE', 'NOTIFY PARTY'],
+      tableHeaders: ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Gross KG', 'Packages', 'Measurement'],
+      showAmountColumn: false,
+    },
+  };
+  
+  return configs[docType] || configs.commercial;
+}
+
+// Professional Excel Export using ExcelJS - handles all document types
+async function exportExcelPro(d) {
+  try {
+    if (!globalThis.ExcelJS) {
+      toast('ExcelJS library not loaded');
+      return;
     }
-    rows[r]=[]; styles[r]=[]; r++
-    rows[r]=['Terms & Remarks',d.remarks||'']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
-    rows[r]=['Payment terms',d.payment||'']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
-    rows[r]=['Country of origin',d.currency||'Pakistan']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT}]; r++
-    const buf=await buildStyledXLSX([{name:type.slice(0,31),rows,styles,colWidths:[6,40,15,10,10,12,10,10,15]}])
-    const filename=(d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.xlsx'
-    download(filename,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
-  }catch(e){
-    console.error(e)
-    toast('Excel export failed: '+e.message)
+    
+    const co = db.company;
+    const type = DOCS[d.type]?.title || d.type;
+    
+    // Document-specific configuration
+    const config = getDocumentConfig(d.type);
+    
+    const workbook = new ExcelJS.Workbook();
+    const styles = createStyles(workbook);
+    const sheet = workbook.addWorksheet(config.sheetName || type, {
+      pageSetup: {
+        paperSize: 9, // A4
+        orientation: config.orientation || 'portrait',
+        margins: { left: 0.5, right: 0.5, top: 0.7, bottom: 0.7, header: 0.3, footer: 0.3 },
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        horizontalCentered: true,
+        verticalCentered: false,
+      },
+      properties: { defaultRowHeight: 15 },
+      views: [{ showGridLines: false, showRowColHeaders: false }],
+    });
+    
+    // Set column widths
+    config.colWidths.forEach((w, i) => sheet.getColumn(i + 1).width = w);
+    
+    let row = 1;
+    const maxCol = config.colWidths.length;
+    const lastColLetter = String.fromCharCode(64 + maxCol); // A=1, B=2, etc.
+    const labelEndCol = Math.max(1, Math.floor(maxCol / 3));
+    const valueStartCol = labelEndCol + 1;
+    const labelEndLetter = String.fromCharCode(64 + labelEndCol);
+    const valueStartLetter = String.fromCharCode(64 + valueStartCol);
+    const getFullRange = (r) => `A${r}:${lastColLetter}${r}`;
+    
+    // ========================================================================
+    // HEADER SECTION: Company name, address, contact (merged across all columns)
+    // ========================================================================
+    sheet.mergeCells(getFullRange(row));
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company();
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    
+    const contactLine = `${co.phone || ''}  ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    
+    if (co.ntn) {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = `NTN: ${co.ntn}`;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    
+    if (co.strn) {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = `STRN: ${co.strn}`;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    
+    row++; // Empty row
+    
+    // ========================================================================
+    // DOCUMENT TITLE
+    // ========================================================================
+    sheet.mergeCells(getFullRange(row));
+    sheet.getCell(`A${row}`).value = type.toUpperCase();
+    sheet.getCell(`A${row}`).style = styles.title();
+    sheet.getRow(row).height = 24;
+    row++;
+    
+    // Reference, Date, Currency - centered
+    const refItems = [
+      { label: 'Ref:', value: d.number || '' },
+      { label: 'Date:', value: d.date || '' },
+      { label: 'Currency:', value: d.currency || 'USD' },
+    ];
+    
+    refItems.forEach(item => {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = `${item.label} ${item.value}`;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
+      sheet.getRow(row).height = 16;
+      row++;
+    });
+    
+    row++; // Empty row
+    
+    // ========================================================================
+    // PARTY SECTION: Shipper, Consignee, Notify Party (3-column layout)
+    // ========================================================================
+    const shipper = db.parties.find(x => x.id === d.shipper);
+    const consignee = db.parties.find(x => x.id === d.consignee);
+    const notify = db.parties.find(x => x.id === d.notify);
+    
+    const shipperText = formatPartyForExcel(shipper, d.manualShipper);
+    const consigneeText = formatPartyForExcel(consignee, d.manualConsignee);
+    const notifyText = formatPartyForExcel(notify, d.manualNotify);
+    
+    // Calculate column ranges for 3-party layout
+    const colCount = maxCol;
+    const colsPerParty = Math.floor(colCount / 3);
+    const partyRanges = [
+      { start: 1, end: colsPerParty },
+      { start: colsPerParty + 1, end: colsPerParty * 2 },
+      { start: colsPerParty * 2 + 1, end: colCount },
+    ];
+    
+    // Section headers row using config
+    const partyHeaders = config.partyHeaders || ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'];
+    partyHeaders.forEach((header, i) => {
+      const range = partyRanges[i];
+      const startLetter = String.fromCharCode(64 + range.start);
+      const endLetter = String.fromCharCode(64 + range.end);
+      sheet.getCell(`${startLetter}${row}`).value = header;
+      sheet.getCell(`${startLetter}${row}`).style = styles.sectionHeader();
+      sheet.mergeCells(`${startLetter}${row}:${endLetter}${row}`);
+    });
+    
+    sheet.getRow(row).height = 20;
+    row++;
+    
+    // Party content - calculate needed rows based on content
+    const partyLines = [
+      shipperText.split('\n'),
+      consigneeText.split('\n'),
+      notifyText.split('\n'),
+    ];
+    const maxLines = Math.max(...partyLines.map(l => l.length), 6); // minimum 6 rows
+    
+    for (let i = 0; i < maxLines; i++) {
+      partyLines.forEach((lines, partyIdx) => {
+        const range = partyRanges[partyIdx];
+        const startLetter = String.fromCharCode(64 + range.start);
+        const endLetter = String.fromCharCode(64 + range.end);
+        const val = lines[i] || '';
+        sheet.mergeCells(`${startLetter}${row}:${endLetter}${row}`);
+        sheet.getCell(`${startLetter}${row}`).value = val;
+        sheet.getCell(`${startLetter}${row}`).style = styles.tableCell(false);
+      });
+      
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    
+    row++; // Empty row
+    
+    // ========================================================================
+    // SHIPPING INFORMATION TABLE (2-column label/value)
+    // ========================================================================
+    const shippingFields = [
+      ['Shipment reference', d.reference],
+      ['Vessel / voyage', `${d.vessel || ''} ${d.voyage || ''}`.trim()],
+      ['Shipping line', d.shippingLine],
+      ['Port of loading', d.pol],
+      ['Port of discharge', d.pod],
+      ['Place of delivery', d.delivery],
+      ['ETD / ETA', `${d.etd || ''} / ${d.eta || ''}`.trim()],
+      ['BL / booking', d.blNo],
+      ['Container / type', `${d.container || ''} ${d.containerType || ''}`.trim()],
+      ['Seal no.', d.seal],
+      ['Packages', d.packages],
+      ['Gross / net weight KG', `${d.grossWeight || ''} / ${d.netWeight || ''}`.trim()],
+      ['Incoterm', d.incoterm],
+      ['Payment terms', d.payment],
+      ['Country of origin', d.country],
+    ].filter(([, val]) => val);
+    
+    shippingFields.forEach(([label, value], idx) => {
+      const isAlt = idx % 2 === 1;
+      // Label column (first 1/3)
+      sheet.mergeCells(`A${row}:${labelEndLetter}${row}`);
+      sheet.getCell(`A${row}`).value = label;
+      sheet.getCell(`A${row}`).style = styles.refLabel(isAlt);
+      
+      // Value column (remaining 2/3)
+      sheet.mergeCells(`${valueStartLetter}${row}:${lastColLetter}${row}`);
+      sheet.getCell(`${valueStartLetter}${row}`).value = value;
+      sheet.getCell(`${valueStartLetter}${row}`).style = styles.refValue(isAlt);
+      
+      sheet.getRow(row).height = 16;
+      row++;
+    });
+    
+    row++; // Empty row
+    
+    // ========================================================================
+    // PRODUCT TABLE
+    // ========================================================================
+    const lines = d.lines || [];
+    if (lines.length > 0) {
+      // Table headers from config
+      const headers = config.tableHeaders || ['#', 'Description of goods', 'HS code', 'Qty', 'Unit', 'Unit price', 'Gross KG', 'Packages', 'Amount'];
+      headers.forEach((h, i) => {
+        const cell = sheet.getCell(row, i + 1);
+        cell.value = h;
+        cell.style = styles.tableHeader();
+      });
+      sheet.getRow(row).height = 22;
+      row++;
+      
+      // Data rows
+      lines.forEach((line, lineIdx) => {
+        const isAlt = lineIdx % 2 === 1;
+        const qty = N(line.qty);
+        const unitPrice = N(line.unitPrice);
+        const amount = qty * unitPrice;
+        
+        const showAmount = config.showAmountColumn !== false;
+        const numCols = showAmount ? 9 : 8;
+        
+        // Build values array based on whether amount column is shown
+        const values = [
+          lineIdx + 1,                           // 0: #
+          line.description || '',                // 1: Description
+          line.hs || '',                         // 2: HS code
+          qty,                                   // 3: Qty
+          line.unit || 'PCS',                    // 4: Unit
+        ];
+        
+        if (showAmount) {
+          values.push(unitPrice);                // 5: Unit price
+          values.push(N(line.weight));           // 6: Gross KG
+          values.push(N(line.packages));         // 7: Packages
+          values.push(amount);                   // 8: Amount
+        } else {
+          values.push(N(line.weight));           // 5: Gross KG
+          values.push(N(line.packages));         // 6: Packages
+          values.push(line.measurement || '');   // 7: Measurement
+        }
+        
+        values.forEach((val, colIdx) => {
+          const cell = sheet.getCell(row, colIdx + 1);
+          cell.value = val;
+          
+          // Apply appropriate style based on column and config
+          if (colIdx === 0) { // #
+            cell.style = styles.tableCellCenter(isAlt);
+          } else if (colIdx === 1) { // Description
+            cell.style = styles.tableCell(isAlt);
+          } else if (colIdx === 2) { // HS code
+            cell.style = styles.tableCellCenter(isAlt);
+          } else if (colIdx === 3) { // Qty
+            cell.style = styles.tableCellCenter(isAlt);
+            cell.numFmt = EXCEL_THEME.numberFormats.integer;
+          } else if (colIdx === 4) { // Unit
+            cell.style = styles.tableCellCenter(isAlt);
+          } else if (showAmount) {
+            if (colIdx === 5 || colIdx === numCols - 1) { // Unit price or Amount (last column)
+              cell.style = styles.tableCellRight(isAlt);
+              cell.numFmt = EXCEL_THEME.numberFormats.currency;
+            } else if (colIdx === 6 || colIdx === 7) { // Gross KG, Packages
+              cell.style = styles.tableCellCenter(isAlt);
+              cell.numFmt = EXCEL_THEME.numberFormats.integer;
+            }
+          } else {
+            if (colIdx === 5 || colIdx === 6) { // Gross KG, Packages
+              cell.style = styles.tableCellCenter(isAlt);
+              cell.numFmt = EXCEL_THEME.numberFormats.integer;
+            } else if (colIdx === 7) { // Measurement
+              cell.style = styles.tableCellCenter(isAlt);
+            }
+          }
+        });
+        
+        sheet.getRow(row).height = 18;
+        row++;
+      });
+      
+      // Total row (only for documents with amount column)
+      if (config.showAmountColumn !== false) {
+        const total = lines.reduce((sum, line) => sum + N(line.qty) * N(line.unitPrice), 0);
+        const numCols = headers.length;
+        const amountCol = numCols; // Last column
+        
+        // Empty cells before "Total" - up to unit price column
+        for (let i = 1; i <= numCols - 4; i++) {
+          const cell = sheet.getCell(row, i);
+          cell.style = styles.totalLabel();
+          if (i === numCols - 4) cell.value = 'Total';
+        }
+        
+        // Empty Gross KG, Packages
+        for (let i = numCols - 3; i <= numCols - 1; i++) {
+          sheet.getCell(row, i).style = styles.totalLabel();
+        }
+        
+        // Total amount
+        const totalCell = sheet.getCell(row, amountCol);
+        totalCell.value = total;
+        totalCell.style = styles.totalValue();
+        // numFmt is already in the style
+        
+        sheet.getRow(row).height = 22;
+        row++;
+      }
+    }
+    
+    row++; // Empty row
+    
+    // ========================================================================
+    // TERMS & REMARKS
+    // ========================================================================
+    
+    if (d.remarks) {
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = 'Terms & Remarks';
+      sheet.getCell(`A${row}`).style = styles.label();
+      row++;
+      
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = d.remarks;
+      sheet.getCell(`A${row}`).style = styles.remarks();
+      sheet.getRow(row).height = 40;
+      row++;
+    }
+    
+    // Payment terms and country of origin (if not already in shipping info)
+    if (d.payment && !shippingFields.some(([l]) => l === 'Payment terms')) {
+      sheet.mergeCells(`A${row}:${labelEndLetter}${row}`);
+      sheet.getCell(`A${row}`).value = 'Payment terms';
+      sheet.getCell(`A${row}`).style = styles.label();
+      sheet.mergeCells(`${valueStartLetter}${row}:${lastColLetter}${row}`);
+      sheet.getCell(`${valueStartLetter}${row}`).value = d.payment;
+      sheet.getCell(`${valueStartLetter}${row}`).style = styles.value();
+      row++;
+    }
+    
+    if (d.country && !shippingFields.some(([l]) => l === 'Country of origin')) {
+      sheet.mergeCells(`A${row}:${labelEndLetter}${row}`);
+      sheet.getCell(`A${row}`).value = 'Country of origin';
+      sheet.getCell(`A${row}`).style = styles.label();
+      sheet.mergeCells(`${valueStartLetter}${row}:${lastColLetter}${row}`);
+      sheet.getCell(`${valueStartLetter}${row}`).value = d.country;
+      sheet.getCell(`${valueStartLetter}${row}`).style = styles.value();
+      row++;
+    }
+    
+    // Set print area and repeated header rows
+    const lastRow = row - 1;
+    sheet.pageSetup.printArea = `A1:${lastColLetter}${lastRow}`;
+    sheet.pageSetup.printTitlesRow = '1:5';
+    
+    // Generate buffer
+    const buf = await workbook.xlsx.writeBuffer();
+    const filename = (d.number || 'document').replace(/[^a-zA-Z0-9_-]/g, '_') + '.xlsx';
+    download(filename, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
+  } catch (e) {
+    console.error('Excel export failed:', e);
+    toast('Excel export failed: ' + e.message);
+  }
+}
+
+// Legacy exportExcel wrapper - now calls the professional version
+async function exportExcel(d) {
+  // Dispatch to appropriate Excel export based on document type
+  switch (d.type) {
+    case 'commercial':
+    case 'proforma':
+    case 'packing':
+    case 'bl':
+    case 'gd':
+    case 'do':
+    case 'booking':
+    case 'origin':
+      return exportExcelPro(d);
+    default:
+      return exportExcelPro(d);
   }
 }
 
@@ -365,49 +1312,177 @@ async function exportFreightPdf(){
   }
 }
 
+// Professional Freight Calculator Excel Export using ExcelJS
 async function exportFreightExcel(){
   try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
+    if(!globalThis.ExcelJS){toast('ExcelJS library not loaded');return}
     const form=$('#freightForm'); if(!form)return
     const f=formData(form)
     const co=db.company
-    const rows=[]
-    const styles=[]
-    let r=0
-    rows[r]=[co.name]; styles[r]=[{style:STYLE.TITLE}]; r++
-    rows[r]=[co.address||'']; styles[r]=[{style:STYLE.DEFAULT}]; r++
-    rows[r]=[`${co.phone||''} ${co.email||''}`.trim()]; styles[r]=[{style:STYLE.DEFAULT}]; r++
-    if(co.ntn){rows[r]=[`NTN: ${co.ntn}`]; styles[r]=[{style:STYLE.DEFAULT}]; r++}
-    rows[r]=[]; styles[r]=[]; r++
-    rows[r]=['FREIGHT & LANDED COST CALCULATOR']; styles[r]=[{style:STYLE.TITLE}]; r++
-    rows[r]=[]; styles[r]=[]; r++
-    const fields=[
-      ['Cost currency',f.costCurrency],['Report currency',f.reportCurrency],
-      ['Goods value',N(f.goodsValue)],['Ocean / air freight',N(f.ocean)],
-      ['Inland transport',N(f.inland)],['Terminal / local charges',N(f.local)],
-      ['Insurance',N(f.insurance)],['Other charges',N(f.other)],
-      ['Customs duty %',N(f.dutyPct)],['Tax % (illustrative)',N(f.taxPct)],
-      ['Total units',N(f.qty)],['Target margin %',N(f.margin)],
-      ['FX rate (1 cost = report)',N(f.fxRate)],['Rate source',f.rateSource]
-    ]
-    fields.forEach(([label,val])=>{rows[r]=[label,val]; styles[r]=[{style:STYLE.SECTION},{style:typeof val==='number'?STYLE.NUMBER:STYLE.DEFAULT}]; r++;})
-    rows[r]=[]; styles[r]=[]; r++
-    const base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,marginPct=N(f.margin),selling=marginPct<100?unit/(1-marginPct/100):0
-    const results=[
-      ['Goods value',base,f.costCurrency],['Freight & other costs',ship,f.costCurrency],
-      ['Estimated duty',duty,f.costCurrency],['Illustrative tax',tax,f.costCurrency],
-      ['Total landed cost (cost currency)',total,f.costCurrency],['Converted total',converted,f.reportCurrency],
-      ['Landed cost per unit',unit,f.reportCurrency],['Selling price per unit at '+marginPct+'% margin',selling,f.reportCurrency]
-    ]
-    rows[r]=['RESULTS','','']; styles[r]=[{style:STYLE.SECTION},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]; r++
-    rows[r]=['Item','Value','Currency']; styles[r]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; r++
-    results.forEach(([item,val,curr])=>{rows[r]=[item,val,curr]; styles[r]=[{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT}]; r++;})
-    const buf=await buildStyledXLSX([{name:'Freight Calc',rows,styles,colWidths:[40,25,15]}])
-    download('freight-calculation-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
+    
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Freight Calculator', {
+      pageSetup: {
+        paperSize: 9, orientation: 'portrait',
+        margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+        fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      },
+      views: [{ showGridLines: false }],
+    });
+    
+    const styles = createStyles(workbook);
+    
+    // Column widths for 3-column layout
+    sheet.getColumn(1).width = 40;
+    sheet.getColumn(2).width = 25;
+    sheet.getColumn(3).width = 15;
+    
+    let row = 1;
+    
+    // Company header
+    sheet.mergeCells(`A${row}:C${row}`);
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(`A${row}:C${row}`);
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    
+    const contactLine = `${co.phone || ''} ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(`A${row}:C${row}`);
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    if (co.ntn) {
+      sheet.mergeCells(`A${row}:C${row}`);
+      sheet.getCell(`A${row}`).value = `NTN: ${co.ntn}`;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    row++;
+    
+    // Title
+    sheet.mergeCells(`A${row}:C${row}`);
+    sheet.getCell(`A${row}`).value = 'FREIGHT & LANDED COST CALCULATOR';
+    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getRow(row).height = 24;
+    row += 2;
+    
+    // Input fields
+    const fields = [
+      ['Cost currency', f.costCurrency],
+      ['Report currency', f.reportCurrency],
+      ['Goods value', N(f.goodsValue)],
+      ['Ocean / air freight', N(f.ocean)],
+      ['Inland transport', N(f.inland)],
+      ['Terminal / local charges', N(f.local)],
+      ['Insurance', N(f.insurance)],
+      ['Other charges', N(f.other)],
+      ['Customs duty %', N(f.dutyPct)],
+      ['Tax % (illustrative)', N(f.taxPct)],
+      ['Total units', N(f.qty)],
+      ['Target margin %', N(f.margin)],
+      ['FX rate (1 cost = report)', N(f.fxRate)],
+      ['Rate source', f.rateSource],
+    ];
+    
+    fields.forEach(([label, val], idx) => {
+      sheet.getCell(`A${row}`).value = label;
+      sheet.getCell(`A${row}`).style = idx % 2 === 0 ? styles.refLabel : Object.assign({}, styles.refLabel, { fill: styles.fills.altRow });
+      
+      sheet.mergeCells(`B${row}:C${row}`);
+      sheet.getCell(`B${row}`).value = val;
+      sheet.getCell(`B${row}`).style = idx % 2 === 0 ? 
+        (typeof val === 'number' ? styles.refValue : styles.refValue) : 
+        Object.assign({}, styles.refValue, { fill: styles.fills.altRow });
+      
+      if (typeof val === 'number') {
+        sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
+      }
+      sheet.getRow(row).height = 16;
+      row++;
+    });
+    
+    row++;
+    
+    // Calculations
+    const base = N(f.goodsValue);
+    const ship = N(f.ocean) + N(f.inland) + N(f.local) + N(f.insurance) + N(f.other);
+    const duty = base * N(f.dutyPct) / 100;
+    const tax = (base + ship + duty) * N(f.taxPct) / 100;
+    const total = base + ship + duty + tax;
+    const rate = f.costCurrency === f.reportCurrency ? 1 : N(f.fxRate);
+    const converted = total * rate;
+    const unit = N(f.qty) > 0 ? converted / N(f.qty) : 0;
+    const marginPct = N(f.margin);
+    const selling = marginPct < 100 ? unit / (1 - marginPct / 100) : 0;
+    
+    const costCurr = f.costCurrency;
+    const reportCurr = f.reportCurrency;
+    
+    // Results header
+    sheet.mergeCells(`A${row}:C${row}`);
+    sheet.getCell(`A${row}`).value = 'RESULTS';
+    sheet.getCell(`A${row}`).style = styles.sectionHeader;
+    sheet.getRow(row).height = 20;
+    row++;
+    
+    // Results table header
+    ['Item', 'Value', 'Currency'].forEach((h, i) => {
+      const cell = sheet.getCell(row, i + 1);
+      cell.value = h;
+      cell.style = styles.tableHeader;
+    });
+    sheet.getRow(row).height = 20;
+    row++;
+    
+    const results = [
+      ['Goods value', base, costCurr],
+      ['Freight & other costs', ship, costCurr],
+      ['Estimated duty', duty, costCurr],
+      ['Illustrative tax', tax, costCurr],
+      ['Total landed cost (cost currency)', total, costCurr],
+      ['Converted total', converted, reportCurr],
+      ['Landed cost per unit', unit, reportCurr],
+      ['Selling price per unit at ' + marginPct + '% margin', selling, reportCurr],
+    ];
+    
+    results.forEach(([item, val, curr], idx) => {
+      const isAlt = idx % 2 === 1;
+      sheet.getCell(`A${row}`).value = item;
+      sheet.getCell(`A${row}`).style = isAlt ? styles.tableCellAlt : styles.tableCell;
+      
+      sheet.getCell(`B${row}`).value = val;
+      const valStyle = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+      sheet.getCell(`B${row}`).style = valStyle;
+      sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
+      
+      sheet.getCell(`C${row}`).value = curr;
+      sheet.getCell(`C${row}`).style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+      
+      sheet.getRow(row).height = 18;
+      row++;
+    });
+    
+    // Set print area
+    sheet.pageSetup.printArea = `A1:C${row - 1}`;
+    
+    const buf = await workbook.xlsx.writeBuffer();
+    download('freight-calculation-' + today() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
   }catch(e){
     console.error(e)
-    toast('Excel export failed: '+e.message)
+    toast('Excel export failed: ' + e.message)
   }
 }
 
@@ -471,34 +1546,99 @@ async function exportFxPdf(){
   }
 }
 
+// Professional Currency Converter Excel Export using ExcelJS
 async function exportFxExcel(){
   try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
+    if(!globalThis.ExcelJS){toast('ExcelJS library not loaded');return}
     const from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value)
     const r=fxNow?.base===from&&fxNow?.quote===to?fxNow:db.rates[from+'-'+to]
     if(!r){toast('No rate available for this pair');return}
     const co=db.company
-    const rows=[]
-    const styles=[]
-    let i=0
-    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
-    rows[i]=[]; styles[i]=[]; i++
-    rows[i]=['CURRENCY CONVERSION']; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=[]; styles[i]=[]; i++
-    const fields=[
-      ['From currency',from],['To currency',to],
-      ['Amount',amount],['Exchange rate',r.rate],
-      ['Rate date',r.date],['Rate source',r.source+(r.offline?' · Offline fallback':'')],
-      ['Converted amount',amount*r.rate,to]
-    ]
-    fields.forEach((rowData)=>{rows[i]=rowData; styles[i]=rowData.map((v,j)=>({style:j===1&&typeof v==='number'?STYLE.NUMBER:STYLE.DEFAULT})); i++;})
-    const buf=await buildStyledXLSX([{name:'FX Conversion',rows,styles,colWidths:[40,25,10]}])
-    download('fx-conversion-'+from+'-'+to+'-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
+    
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Currency Conversion', {
+      pageSetup: {
+        paperSize: 9, orientation: 'portrait',
+        margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+        fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      },
+      views: [{ showGridLines: false }],
+    });
+    
+    const styles = createStyles(workbook);
+    
+    sheet.getColumn(1).width = 40;
+    sheet.getColumn(2).width = 25;
+    sheet.getColumn(3).width = 15;
+    
+    let row = 1;
+    
+    // Company header
+    sheet.mergeCells(`A${row}:C${row}`);
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(`A${row}:C${row}`);
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    const contactLine = `${co.phone || ''} ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(`A${row}:C${row}`);
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    row++;
+    
+    // Title
+    sheet.mergeCells(`A${row}:C${row}`);
+    sheet.getCell(`A${row}`).value = 'CURRENCY CONVERSION';
+    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getRow(row).height = 24;
+    row += 2;
+    
+    const fields = [
+      ['From currency', from],
+      ['To currency', to],
+      ['Amount', amount],
+      ['Exchange rate', r.rate],
+      ['Rate date', r.date],
+      ['Rate source', r.source + (r.offline ? ' · Offline fallback' : '')],
+      ['Converted amount', amount * r.rate],
+    ];
+    
+    fields.forEach(([label, val], idx) => {
+      const isAlt = idx % 2 === 1;
+      sheet.getCell(`A${row}`).value = label;
+      sheet.getCell(`A${row}`).style = isAlt ? Object.assign({}, styles.refLabel, { fill: styles.fills.altRow }) : styles.refLabel;
+      
+      sheet.mergeCells(`B${row}:C${row}`);
+      sheet.getCell(`B${row}`).value = val;
+      const valStyle = isAlt ? Object.assign({}, styles.refValue, { fill: styles.fills.altRow }) : styles.refValue;
+      sheet.getCell(`B${row}`).style = valStyle;
+      
+      if (typeof val === 'number') {
+        sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
+      }
+      sheet.getRow(row).height = 16;
+      row++;
+    });
+    
+    sheet.pageSetup.printArea = `A1:C${row - 1}`;
+    
+    const buf = await workbook.xlsx.writeBuffer();
+    download('fx-conversion-' + from + '-' + to + '-' + today() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
   }catch(e){
     console.error(e)
-    toast('Excel export failed: '+e.message)
+    toast('Excel export failed: ' + e.message)
   }
 }
 
@@ -552,29 +1692,118 @@ async function exportProductsPdf(){
   }
 }
 
+// Professional Product Library Excel Export using ExcelJS
 async function exportProductsExcel(){
   try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
+    if(!globalThis.ExcelJS){toast('ExcelJS library not loaded');return}
     const co=db.company
-    const rows=[]
-    const styles=[]
-    let i=0
-    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
-    rows[i]=[]; styles[i]=[]; i++
-    rows[i]=['PRODUCT LIBRARY']; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=['#','Description','HS/PCT','Unit','Price','Currency','Notes']; styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
-    db.products.forEach((p,idx)=>{
-      rows[i]=[idx+1,p.description,p.hs||'',p.unit||'PCS',N(p.price),p.currency||'USD',p.notes||'']
-      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
-      i++
-    })
-    const buf=await buildStyledXLSX([{name:'Products',rows,styles,colWidths:[6,50,15,10,15,10,30]}])
-    download('product-library-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
+    
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Product Library', {
+      pageSetup: {
+        paperSize: 9, orientation: 'landscape',
+        margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+        fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      },
+      views: [{ showGridLines: false }],
+    });
+    
+    const styles = createStyles(workbook);
+    
+    // Column widths
+    sheet.getColumn(1).width = 6;   // #
+    sheet.getColumn(2).width = 60;  // Description
+    sheet.getColumn(3).width = 18;  // HS/PCT
+    sheet.getColumn(4).width = 12;  // Unit
+    sheet.getColumn(5).width = 18;  // Default Price
+    sheet.getColumn(6).width = 12;  // Currency
+    sheet.getColumn(7).width = 40;  // Notes
+    
+    let row = 1;
+    
+    // Company header
+    sheet.mergeCells(`A${row}:G${row}`);
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(`A${row}:G${row}`);
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    const contactLine = `${co.phone || ''} ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(`A${row}:G${row}`);
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    row++;
+    
+    // Title
+    sheet.mergeCells(`A${row}:G${row}`);
+    sheet.getCell(`A${row}`).value = 'PRODUCT LIBRARY';
+    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getRow(row).height = 24;
+    row += 2;
+    
+    // Table headers
+    const headers = ['#', 'Description', 'HS/PCT', 'Unit', 'Default Price', 'Currency', 'Notes'];
+    headers.forEach((h, i) => {
+      const cell = sheet.getCell(row, i + 1);
+      cell.value = h;
+      cell.style = styles.tableHeader;
+    });
+    sheet.getRow(row).height = 22;
+    row++;
+    
+    // Data rows
+    db.products.forEach((p, idx) => {
+      const isAlt = idx % 2 === 1;
+      
+      const values = [
+        idx + 1,
+        p.description || '',
+        p.hs_code || p.hs || '',
+        p.unit || 'PCS',
+        N(p.default_price || p.price),
+        p.currency || 'USD',
+        p.notes || '',
+      ];
+      
+      values.forEach((val, colIdx) => {
+        const cell = sheet.getCell(row, colIdx + 1);
+        cell.value = val;
+        
+        if (colIdx === 0) { // #
+          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+        } else if (colIdx === 1 || colIdx === 6) { // Description, Notes
+          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+        } else if (colIdx === 2 || colIdx === 3 || colIdx === 5) { // HS, Unit, Currency
+          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+        } else if (colIdx === 4) { // Price
+          cell.style = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+          cell.numFmt = EXCEL_THEME.numberFormats.currency;
+        }
+      });
+      
+      sheet.getRow(row).height = 18;
+      row++;
+    });
+    
+    sheet.pageSetup.printArea = `A1:G${row - 1}`;
+    
+    const buf = await workbook.xlsx.writeBuffer();
+    download('product-library-' + today() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
   }catch(e){
     console.error(e)
-    toast('Excel export failed: '+e.message)
+    toast('Excel export failed: ' + e.message)
   }
 }
 
@@ -628,29 +1857,121 @@ async function exportPartiesPdf(){
   }
 }
 
+// Professional Party Directory Excel Export using ExcelJS
 async function exportPartiesExcel(){
   try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
+    if(!globalThis.ExcelJS){toast('ExcelJS library not loaded');return}
     const co=db.company
-    const rows=[]
-    const styles=[]
-    let i=0
-    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
-    rows[i]=[]; styles[i]=[]; i++
-    rows[i]=['PARTY DIRECTORY']; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=['#','Company','Role','Address','City','Country','Contact','Phone','Email','Tax/NTN','Notes']; styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
-    db.parties.forEach((p,idx)=>{
-      rows[i]=[idx+1,p.name,p.role||'Any',p.address||'',p.city||'',p.country||'',p.contact||'',p.phone||'',p.email||'',p.tax||'',p.notes||'']
-      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
-      i++
-    })
-    const buf=await buildStyledXLSX([{name:'Parties',rows,styles,colWidths:[6,35,15,35,15,15,20,18,25,18,30]}])
-    download('party-directory-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
+    
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Party Directory', {
+      pageSetup: {
+        paperSize: 9, orientation: 'landscape',
+        margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+        fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      },
+      views: [{ showGridLines: false }],
+    });
+    
+    const styles = createStyles(workbook);
+    
+    // Column widths
+    sheet.getColumn(1).width = 6;   // #
+    sheet.getColumn(2).width = 35;  // Company
+    sheet.getColumn(3).width = 18;  // Role
+    sheet.getColumn(4).width = 35;  // Address
+    sheet.getColumn(5).width = 15;  // City
+    sheet.getColumn(6).width = 15;  // Country
+    sheet.getColumn(7).width = 20;  // Contact
+    sheet.getColumn(8).width = 18;  // Phone
+    sheet.getColumn(9).width = 25;  // Email
+    sheet.getColumn(10).width = 18; // Tax/NTN
+    sheet.getColumn(11).width = 30; // Notes
+    
+    let row = 1;
+    
+    // Company header
+    sheet.mergeCells(`A${row}:K${row}`);
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(`A${row}:K${row}`);
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    const contactLine = `${co.phone || ''} ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(`A${row}:K${row}`);
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    row++;
+    
+    // Title
+    sheet.mergeCells(`A${row}:K${row}`);
+    sheet.getCell(`A${row}`).value = 'PARTY DIRECTORY';
+    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getRow(row).height = 24;
+    row += 2;
+    
+    // Table headers
+    const headers = ['#', 'Company', 'Role', 'Address', 'City', 'Country', 'Contact', 'Phone', 'Email', 'Tax/NTN', 'Notes'];
+    headers.forEach((h, i) => {
+      const cell = sheet.getCell(row, i + 1);
+      cell.value = h;
+      cell.style = styles.tableHeader;
+    });
+    sheet.getRow(row).height = 22;
+    row++;
+    
+    // Data rows
+    db.parties.forEach((p, idx) => {
+      const isAlt = idx % 2 === 1;
+      
+      const values = [
+        idx + 1,
+        p.name || '',
+        p.role || 'Any',
+        p.address || '',
+        p.city || '',
+        p.country || '',
+        p.contact_person || p.contact || '',
+        p.phone || '',
+        p.email || '',
+        p.tax_registration || p.tax || '',
+        p.notes || '',
+      ];
+      
+      values.forEach((val, colIdx) => {
+        const cell = sheet.getCell(row, colIdx + 1);
+        cell.value = val;
+        
+        if (colIdx === 0) { // #
+          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+        } else {
+          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+        }
+      });
+      
+      sheet.getRow(row).height = 18;
+      row++;
+    });
+    
+    sheet.pageSetup.printArea = `A1:K${row - 1}`;
+    
+    const buf = await workbook.xlsx.writeBuffer();
+    download('party-directory-' + today() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
   }catch(e){
     console.error(e)
-    toast('Excel export failed: '+e.message)
+    toast('Excel export failed: ' + e.message)
   }
 }
 
@@ -704,33 +2025,126 @@ async function exportShipmentsPdf(){
   }
 }
 
+// Professional Shipment Register Excel Export using ExcelJS
 async function exportShipmentsExcel(){
   try{
-    if(!globalThis.JSZip){toast('JSZip library not loaded');return}
+    if(!globalThis.ExcelJS){toast('ExcelJS library not loaded');return}
     const co=db.company
-    const rows=[]
-    const styles=[]
-    let i=0
-    rows[i]=[co.name]; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=[co.address||'']; styles[i]=[{style:STYLE.DEFAULT}]; i++
-    rows[i]=[]; styles[i]=[]; i++
-    rows[i]=['SHIPMENT REGISTER']; styles[i]=[{style:STYLE.TITLE}]; i++
-    rows[i]=['#','Reference','Vessel','Voyage','POL','POD','ETD','ETA','Status','Container','Shipper','Consignee','Notify','Container Type','Gross KG','Net KG','Packages','Goods','Notes'];
-    styles[i]=[{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER},{style:STYLE.HEADER}]; i++
-    db.shipments.slice().reverse().forEach((s,idx)=>{
-      const shipper=db.parties.find(x=>x.id===s.shipper)?.name||''
-      const consignee=db.parties.find(x=>x.id===s.consignee)?.name||''
-      const notify=db.parties.find(x=>x.id===s.notify)?.name||''
-      rows[i]=[idx+1,s.ref||'',s.vessel||'',s.voyage||'',s.pol||'',s.pod||'',s.etd||'',s.eta||'',s.status||'Planning',s.container||'',shipper,consignee,notify,s.containerType||'',N(s.grossWeight),N(s.netWeight),N(s.packages),s.goods||'',s.notes||'']
-      styles[i]=[{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.NUMBER},{style:STYLE.DEFAULT},{style:STYLE.DEFAULT}]
-      i++
-    })
-    const buf=await buildStyledXLSX([{name:'Shipments',rows,styles,colWidths:[6,18,20,15,15,15,12,12,12,18,25,25,25,15,12,12,10,30,30]}])
-    download('shipment-register-'+today()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    toast('Excel exported')
+    
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Shipment Register', {
+      pageSetup: {
+        paperSize: 9, orientation: 'landscape',
+        margins: { left: 0.3, right: 0.3, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
+        fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      },
+      views: [{ showGridLines: false }],
+    });
+    
+    const styles = createStyles(workbook);
+    
+    // Column widths for 19 columns
+    const colWidths = [6, 18, 20, 15, 15, 15, 12, 12, 12, 18, 25, 25, 25, 15, 12, 12, 10, 30, 30];
+    colWidths.forEach((w, i) => sheet.getColumn(i + 1).width = w);
+    
+    let row = 1;
+    
+    // Company header
+    sheet.mergeCells(`A${row}:S${row}`);
+    sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
+    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getRow(row).height = 28;
+    row++;
+    
+    if (co.address) {
+      sheet.mergeCells(`A${row}:S${row}`);
+      sheet.getCell(`A${row}`).value = co.address;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 16;
+      row++;
+    }
+    const contactLine = `${co.phone || ''} ${co.email || ''}`.trim();
+    if (contactLine) {
+      sheet.mergeCells(`A${row}:S${row}`);
+      sheet.getCell(`A${row}`).value = contactLine;
+      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getRow(row).height = 14;
+      row++;
+    }
+    row++;
+    
+    // Title
+    sheet.mergeCells(`A${row}:S${row}`);
+    sheet.getCell(`A${row}`).value = 'SHIPMENT REGISTER';
+    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getRow(row).height = 24;
+    row += 2;
+    
+    // Table headers
+    const headers = ['#', 'Reference', 'Vessel', 'Voyage', 'POL', 'POD', 'ETD', 'ETA', 'Status', 'Container', 'Shipper', 'Consignee', 'Notify', 'Container Type', 'Gross KG', 'Net KG', 'Packages', 'Goods', 'Notes'];
+    headers.forEach((h, i) => {
+      const cell = sheet.getCell(row, i + 1);
+      cell.value = h;
+      cell.style = styles.tableHeader;
+    });
+    sheet.getRow(row).height = 22;
+    row++;
+    
+    // Data rows (reversed - newest first)
+    db.shipments.slice().reverse().forEach((s, idx) => {
+      const isAlt = idx % 2 === 1;
+      const shipper = db.parties.find(x => x.id === s.shipper)?.name || '';
+      const consignee = db.parties.find(x => x.id === s.consignee)?.name || '';
+      const notify = db.parties.find(x => x.id === s.notify)?.name || '';
+      
+      const values = [
+        idx + 1,
+        s.ref || '',
+        s.vessel || '',
+        s.voyage || '',
+        s.pol || '',
+        s.pod || '',
+        s.etd || '',
+        s.eta || '',
+        s.status || 'Planning',
+        s.container || '',
+        shipper,
+        consignee,
+        notify,
+        s.containerType || '',
+        N(s.grossWeight),
+        N(s.netWeight),
+        N(s.packages),
+        s.goods || '',
+        s.notes || '',
+      ];
+      
+      values.forEach((val, colIdx) => {
+        const cell = sheet.getCell(row, colIdx + 1);
+        cell.value = val;
+        
+        if (colIdx === 0) { // #
+          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+        } else if (colIdx === 13 || colIdx === 14 || colIdx === 15 || colIdx === 16) { // Gross, Net, Packages
+          cell.style = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+          cell.numFmt = EXCEL_THEME.numberFormats.integer;
+        } else {
+          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+        }
+      });
+      
+      sheet.getRow(row).height = 18;
+      row++;
+    });
+    
+    sheet.pageSetup.printArea = `A1:S${row - 1}`;
+    
+    const buf = await workbook.xlsx.writeBuffer();
+    download('shipment-register-' + today() + '.xlsx', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    toast('Excel exported (Professional)');
   }catch(e){
     console.error(e)
-    toast('Excel export failed: '+e.message)
+    toast('Excel export failed: ' + e.message)
   }
 }
 
@@ -746,17 +2160,42 @@ function settings(){let c=db.company;return `${title('Company settings & backup'
 function csvExport(){let cols=['name','role','address','city','country','contact','phone','email','tax','notes'];let rows=[cols.join(','),...db.parties.map(p=>cols.map(c=>'"'+String(p[c]||'').replaceAll('"','""')+'"').join(','))];download('cargoflow-parties.csv','\ufeff'+rows.join('\r\n'),'text/csv;charset=utf-8')}
 function saveRecord(kind,form,pid){let val=formData(form);let old=db[kind].find(x=>x.id===pid);let rec={...old,...val,id:pid||id(),updated:new Date().toISOString()};if(old){db[kind][db[kind].findIndex(x=>x.id===pid)]=rec}else db[kind].push(rec);persist();toast('Saved successfully');return rec}
 function getDocInput(){let form=$('#docForm');return {...formData(form),lines:$('#lineRows')?readLines():[]}}
-function saveDoc(mode){let f=$('#docForm');if(!f?.reportValidity())return;let data=getDocInput();let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}persist();toast('Document saved');editId=rec.id;if(mode==='pdf')exportPDF(rec);else if(mode==='excel')exportExcel(rec);else if(mode)printDocument(rec);else{page='preview';render()}}
+async function saveDoc(mode){let f=$('#docForm');if(!f?.reportValidity())return;let data=getDocInput();await autoSavePartiesFromDocument(data);await autoSaveProductsFromDocument(data);let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}persist();await saveWorkspace();toast('Document saved');editId=rec.id;if(mode==='pdf')exportPDF(rec);else if(mode==='excel')exportExcel(rec);else if(mode)printDocument(rec);else{page='preview';render()}}
 function initDoc(type='commercial',shipId=''){docType=type;editId=null;sourceShipment=shipId;lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}];if(shipId){let s=db.shipments.find(x=>x.id===shipId);if(s?.goods)lines[0].description=s.goods}page='docForm';render()}
 function editDocument(idv){let d=db.documents.find(x=>x.id===idv);if(!d)return;editId=d.id;docType=d.type;sourceShipment=d.shipment||'';lines=(d.lines||[]).map(l=>({...l}));page='docForm';render()}
 function modalConfirm(message){return window.confirm(message)}
-const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);persist();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);persist();render()},saveParty(){if(!$('#partyForm').reportValidity())return;saveRecord('parties',$('#partyForm'),editId);switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);persist();render()},saveProduct(){if(!$('#productForm').reportValidity())return;saveRecord('products',$('#productForm'),editId);switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);persist();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);persist();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},savePdfDoc(){saveDoc('pdf')},saveExcelDoc(){saveDoc('excel')},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},pdfDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportPDF(d)},excelDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportExcel(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));persist();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},exportFreightPdf(){exportFreightPdf()},exportFreightExcel(){exportFreightExcel()},exportFxPdf(){exportFxPdf()},exportFxExcel(){exportFxExcel()},exportProductsPdf(){exportProductsPdf()},exportProductsExcel(){exportProductsExcel()},exportPartiesPdf(){exportPartiesPdf()},exportPartiesExcel(){exportPartiesExcel()},exportShipmentsPdf(){exportShipmentsPdf()},exportShipmentsExcel(){exportShipmentsExcel()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
+
+// ===== Cloud sync actions =====
+const cloudAct = {
+  async syncParties() { toast('Syncing parties…'); await syncParties(); render(); toast('Parties synced from cloud'); },
+  async pushParties() { toast('Pushing parties to cloud…'); for (const p of db.parties) { if (p.id.startsWith('id')) { await PartyAPI.create(p); } } await syncParties(); render(); toast('Parties pushed to cloud'); },
+  async syncProducts() { toast('Syncing products…'); await syncProducts(); render(); toast('Products synced from cloud'); },
+  async pushProducts() { toast('Pushing products to cloud…'); for (const p of db.products) { if (p.id.startsWith('id')) { await ProductAPI.create(p); } } await syncProducts(); render(); toast('Products pushed to cloud'); },
+  async toggleFavParty(btn) { const id=btn.dataset.id; const p=db.parties.find(x=>x.id===id); if(!p)return; p.is_favorite=!p.is_favorite; await PartyAPI.update(id, { is_favorite: p.is_favorite }); render(); },
+  async toggleFavProduct(btn) { const id=btn.dataset.id; const p=db.products.find(x=>x.id===id); if(!p)return; p.is_favorite=!p.is_favorite; await ProductAPI.update(id, { is_favorite: p.is_favorite }); render(); },
+  async deletePartyConfirm(btn) { if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return; await PartyAPI.delete(btn.dataset.id); db.parties=db.parties.filter(p=>p.id!==btn.dataset.id); persist(); render(); },
+  async deleteProductConfirm(btn) { if(!modalConfirm('Delete this product?'))return; await ProductAPI.delete(btn.dataset.id); db.products=db.products.filter(p=>p.id!==btn.dataset.id); persist(); render(); },
+};
+
+// Merge cloud actions into act
+Object.assign(act, cloudAct);
+
+const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);persist();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);persist();render()},async saveParty(){if(!$('#partyForm').reportValidity())return;const form=$('#partyForm');const val=formData(form);if(editId){await PartyAPI.update(editId, val);}else{const res=await PartyAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncParties();switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);persist();render()},async saveProduct(){if(!$('#productForm').reportValidity())return;const form=$('#productForm');const val=formData(form);if(editId){await ProductAPI.update(editId, val);}else{const res=await ProductAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncProducts();switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);persist();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);persist();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},savePdfDoc(){saveDoc('pdf')},saveExcelDoc(){saveDoc('excel')},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},pdfDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportPDF(d)},excelDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportExcel(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));persist();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},exportFreightPdf(){exportFreightPdf()},exportFreightExcel(){exportFreightExcel()},exportFxPdf(){exportFxPdf()},exportFxExcel(){exportFxExcel()},exportProductsPdf(){exportProductsPdf()},exportProductsExcel(){exportProductsExcel()},exportPartiesPdf(){exportPartiesPdf()},exportPartiesExcel(){exportPartiesExcel()},exportShipmentsPdf(){exportShipmentsPdf()},exportShipmentsExcel(){exportShipmentsExcel()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
 function updateNet(){let el=$('#netStatus'),online=navigator.onLine;el.classList.toggle('offline',!online);el.innerHTML=`<span class="dot"></span> ${online?'Online':'Offline'}`}
 document.addEventListener('click',e=>{let btn=e.target.closest('[data-act]');if(btn){if(btn.closest('form')&&btn.tagName==='BUTTON')e.preventDefault();let action=act[btn.dataset.act];if(action)action(btn);return}let nav=e.target.closest('[data-page]');if(nav){switchPage(nav.dataset.page);return}});
-document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs,unit:p.unit,unitPrice:p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}});
+document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs,unit:p.unit,unitPrice:p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('.partySelect')){await autoFillPartyFromDropdown(e.target, e.target.dataset.role);return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}});
 document.addEventListener('input',e=>{if(e.target.closest('#lineRows')||e.target.matches('#docForm [name=currency]'))recalcLines();if(e.target.closest('#freightForm'))calculateFreight();if(e.target.matches('#f_fxAmount'))updateFxUI()});
 $('#mobileMenu').addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
 $('#backupTop').addEventListener('click',act.exportBackup);
 window.addEventListener('online',updateNet);window.addEventListener('offline',updateNet);
-updateNet();render();
+
+// ===== Initialize: load from Supabase on startup =====
+(async () => {
+  await loadWorkspace();
+  await syncParties();
+  await syncProducts();
+  render();
+})();
+
+updateNet();
 })();
