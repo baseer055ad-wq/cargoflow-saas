@@ -497,7 +497,8 @@ const EXCEL_THEME = {
 
 // Reusable style builder - returns functions that create fresh style objects each time
 // to avoid ExcelJS style mutation issues
-function createStyles(workbook) {
+// Returns plain style objects (not workbook.createStyle which doesn't exist in ExcelJS)
+function createStyles() {
   const s = EXCEL_THEME;
   
   const baseBorder = {
@@ -522,114 +523,114 @@ function createStyles(workbook) {
   };
   
   const totalBorder = {
-    top: s.borders.doubleBottom || s.borders.medium,
-    bottom: s.borders.doubleBottom || s.borders.medium,
+    top: s.borders.doubleBottom,
+    bottom: s.borders.doubleBottom,
     left: s.borders.thin,
     right: s.borders.thin,
   };
   
-  // Return functions that create fresh styles on each call
+  // Return functions that create fresh style objects on each call
   return {
-    company: () => workbook.createStyle({
+    company: () => ({
       font: { ...s.fonts.company },
       alignment: { ...s.alignment.center },
       fill: { ...s.fills.white },
     }),
     
-    companySmall: () => workbook.createStyle({
+    companySmall: () => ({
       font: { ...s.fonts.companySmall },
       alignment: { ...s.alignment.center },
       fill: { ...s.fills.white },
     }),
     
-    title: () => workbook.createStyle({
+    title: () => ({
       font: { ...s.fonts.title },
       alignment: { ...s.alignment.center },
       fill: { ...s.fills.white },
     }),
     
-    sectionHeader: () => workbook.createStyle({
+    sectionHeader: () => ({
       font: { ...s.fonts.sectionHeader },
       fill: { ...s.fills.sectionHeader },
       alignment: { ...s.alignment.center },
       border: { ...sectionHeaderBorder },
     }),
     
-    refLabel: (isAlt = false) => workbook.createStyle({
+    refLabel: (isAlt = false) => ({
       font: { ...s.fonts.label },
       alignment: { ...s.alignment.left },
       border: { ...baseBorder },
       fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.gray },
     }),
     
-    refValue: (isAlt = false) => workbook.createStyle({
+    refValue: (isAlt = false) => ({
       font: { ...s.fonts.value },
       alignment: { ...s.alignment.left },
       border: { ...baseBorder },
       fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
     }),
     
-    tableHeader: () => workbook.createStyle({
+    tableHeader: () => ({
       font: { ...s.fonts.tableHeader },
-      fill: { ...s.fills.header },
+      fill: { ...s.fills.teal },
       alignment: { ...s.alignment.centerWrap },
       border: { ...tableHeaderBorder },
     }),
     
-    tableCell: (isAlt = false) => workbook.createStyle({
+    tableCell: (isAlt = false) => ({
       font: { ...s.fonts.tableCell },
       alignment: { ...s.alignment.leftTop },
       border: { ...baseBorder },
       fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
     }),
     
-    tableCellCenter: (isAlt = false) => workbook.createStyle({
-      font: { ...s.fonts.tableCell },
+    tableCellCenter: (isAlt = false) => ({
+      font: { ...s.fonts.tableCellCenter },
       alignment: { ...s.alignment.centerWrap },
       border: { ...baseBorder },
       fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
       numFmt: s.numberFormats.integer,
     }),
     
-    tableCellRight: (isAlt = false) => workbook.createStyle({
-      font: { ...s.fonts.tableCell },
+    tableCellRight: (isAlt = false) => ({
+      font: { ...s.fonts.tableCellRight },
       alignment: { ...s.alignment.right },
       border: { ...baseBorder },
       fill: isAlt ? { ...s.fills.altRow } : { ...s.fills.white },
       numFmt: s.numberFormats.currency,
     }),
     
-    totalLabel: () => workbook.createStyle({
-      font: { ...s.fonts.total },
-      fill: { ...s.fills.total },
+    totalLabel: () => ({
+      font: { ...s.fonts.totalLabel },
+      fill: { ...s.fills.totalBg },
       alignment: { ...s.alignment.left },
       border: { ...totalBorder },
     }),
     
-    totalValue: () => workbook.createStyle({
-      font: { ...s.fonts.total },
-      fill: { ...s.fills.total },
+    totalValue: () => ({
+      font: { ...s.fonts.totalValue },
+      fill: { ...s.fills.totalBg },
       alignment: { ...s.alignment.right },
       border: { ...totalBorder },
       numFmt: s.numberFormats.currency,
     }),
     
-    label: () => workbook.createStyle({
+    label: () => ({
       font: { ...s.fonts.label },
       alignment: { ...s.alignment.left },
       fill: { ...s.fills.gray },
       border: { ...baseBorder },
     }),
     
-    value: () => workbook.createStyle({
+    value: () => ({
       font: { ...s.fonts.value },
       alignment: { ...s.alignment.left },
       fill: { ...s.fills.white },
       border: { ...baseBorder },
     }),
     
-    remarks: () => workbook.createStyle({
-      font: { ...s.fonts.value },
+    remarks: () => ({
+      font: { ...s.fonts.remarks },
       alignment: { ...s.alignment.leftTop },
       fill: { ...s.fills.white },
       border: { ...baseBorder },
@@ -740,7 +741,7 @@ async function exportExcelPro(d) {
     const config = getDocumentConfig(d.type);
     
     const workbook = new ExcelJS.Workbook();
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     const sheet = workbook.addWorksheet(config.sheetName || type, {
       pageSetup: {
         paperSize: 9, // A4
@@ -1330,7 +1331,7 @@ async function exportFreightExcel(){
       views: [{ showGridLines: false }],
     });
     
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     
     // Column widths for 3-column layout
     sheet.getColumn(1).width = 40;
@@ -1342,14 +1343,14 @@ async function exportFreightExcel(){
     // Company header
     sheet.mergeCells(`A${row}:C${row}`);
     sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
-    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getCell(`A${row}`).style = styles.company();
     sheet.getRow(row).height = 28;
     row++;
     
     if (co.address) {
       sheet.mergeCells(`A${row}:C${row}`);
       sheet.getCell(`A${row}`).value = co.address;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 16;
       row++;
     }
@@ -1358,14 +1359,14 @@ async function exportFreightExcel(){
     if (contactLine) {
       sheet.mergeCells(`A${row}:C${row}`);
       sheet.getCell(`A${row}`).value = contactLine;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
     if (co.ntn) {
       sheet.mergeCells(`A${row}:C${row}`);
       sheet.getCell(`A${row}`).value = `NTN: ${co.ntn}`;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
@@ -1374,7 +1375,7 @@ async function exportFreightExcel(){
     // Title
     sheet.mergeCells(`A${row}:C${row}`);
     sheet.getCell(`A${row}`).value = 'FREIGHT & LANDED COST CALCULATOR';
-    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getCell(`A${row}`).style = styles.title();
     sheet.getRow(row).height = 24;
     row += 2;
     
@@ -1397,14 +1398,13 @@ async function exportFreightExcel(){
     ];
     
     fields.forEach(([label, val], idx) => {
+      const isAlt = idx % 2 === 1;
       sheet.getCell(`A${row}`).value = label;
-      sheet.getCell(`A${row}`).style = idx % 2 === 0 ? styles.refLabel : Object.assign({}, styles.refLabel, { fill: styles.fills.altRow });
+      sheet.getCell(`A${row}`).style = styles.refLabel(isAlt);
       
       sheet.mergeCells(`B${row}:C${row}`);
       sheet.getCell(`B${row}`).value = val;
-      sheet.getCell(`B${row}`).style = idx % 2 === 0 ? 
-        (typeof val === 'number' ? styles.refValue : styles.refValue) : 
-        Object.assign({}, styles.refValue, { fill: styles.fills.altRow });
+      sheet.getCell(`B${row}`).style = styles.refValue(isAlt);
       
       if (typeof val === 'number') {
         sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
@@ -1433,7 +1433,7 @@ async function exportFreightExcel(){
     // Results header
     sheet.mergeCells(`A${row}:C${row}`);
     sheet.getCell(`A${row}`).value = 'RESULTS';
-    sheet.getCell(`A${row}`).style = styles.sectionHeader;
+    sheet.getCell(`A${row}`).style = styles.sectionHeader();
     sheet.getRow(row).height = 20;
     row++;
     
@@ -1441,7 +1441,7 @@ async function exportFreightExcel(){
     ['Item', 'Value', 'Currency'].forEach((h, i) => {
       const cell = sheet.getCell(row, i + 1);
       cell.value = h;
-      cell.style = styles.tableHeader;
+      cell.style = styles.tableHeader();
     });
     sheet.getRow(row).height = 20;
     row++;
@@ -1460,15 +1460,15 @@ async function exportFreightExcel(){
     results.forEach(([item, val, curr], idx) => {
       const isAlt = idx % 2 === 1;
       sheet.getCell(`A${row}`).value = item;
-      sheet.getCell(`A${row}`).style = isAlt ? styles.tableCellAlt : styles.tableCell;
+      sheet.getCell(`A${row}`).style = styles.tableCell(isAlt);
       
       sheet.getCell(`B${row}`).value = val;
-      const valStyle = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+      const valStyle = styles.tableCellRight(isAlt);
       sheet.getCell(`B${row}`).style = valStyle;
       sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
       
       sheet.getCell(`C${row}`).value = curr;
-      sheet.getCell(`C${row}`).style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+      sheet.getCell(`C${row}`).style = styles.tableCellCenter(isAlt);
       
       sheet.getRow(row).height = 18;
       row++;
@@ -1565,7 +1565,7 @@ async function exportFxExcel(){
       views: [{ showGridLines: false }],
     });
     
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     
     sheet.getColumn(1).width = 40;
     sheet.getColumn(2).width = 25;
@@ -1576,14 +1576,14 @@ async function exportFxExcel(){
     // Company header
     sheet.mergeCells(`A${row}:C${row}`);
     sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
-    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getCell(`A${row}`).style = styles.company();
     sheet.getRow(row).height = 28;
     row++;
     
     if (co.address) {
       sheet.mergeCells(`A${row}:C${row}`);
       sheet.getCell(`A${row}`).value = co.address;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 16;
       row++;
     }
@@ -1591,7 +1591,7 @@ async function exportFxExcel(){
     if (contactLine) {
       sheet.mergeCells(`A${row}:C${row}`);
       sheet.getCell(`A${row}`).value = contactLine;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
@@ -1600,7 +1600,7 @@ async function exportFxExcel(){
     // Title
     sheet.mergeCells(`A${row}:C${row}`);
     sheet.getCell(`A${row}`).value = 'CURRENCY CONVERSION';
-    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getCell(`A${row}`).style = styles.title();
     sheet.getRow(row).height = 24;
     row += 2;
     
@@ -1617,12 +1617,11 @@ async function exportFxExcel(){
     fields.forEach(([label, val], idx) => {
       const isAlt = idx % 2 === 1;
       sheet.getCell(`A${row}`).value = label;
-      sheet.getCell(`A${row}`).style = isAlt ? Object.assign({}, styles.refLabel, { fill: styles.fills.altRow }) : styles.refLabel;
+      sheet.getCell(`A${row}`).style = styles.refLabel(isAlt);
       
       sheet.mergeCells(`B${row}:C${row}`);
       sheet.getCell(`B${row}`).value = val;
-      const valStyle = isAlt ? Object.assign({}, styles.refValue, { fill: styles.fills.altRow }) : styles.refValue;
-      sheet.getCell(`B${row}`).style = valStyle;
+      sheet.getCell(`B${row}`).style = styles.refValue(isAlt);
       
       if (typeof val === 'number') {
         sheet.getCell(`B${row}`).numFmt = EXCEL_THEME.numberFormats.currency;
@@ -1708,7 +1707,7 @@ async function exportProductsExcel(){
       views: [{ showGridLines: false }],
     });
     
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     
     // Column widths
     sheet.getColumn(1).width = 6;   // #
@@ -1724,14 +1723,14 @@ async function exportProductsExcel(){
     // Company header
     sheet.mergeCells(`A${row}:G${row}`);
     sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
-    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getCell(`A${row}`).style = styles.company();
     sheet.getRow(row).height = 28;
     row++;
     
     if (co.address) {
       sheet.mergeCells(`A${row}:G${row}`);
       sheet.getCell(`A${row}`).value = co.address;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 16;
       row++;
     }
@@ -1739,7 +1738,7 @@ async function exportProductsExcel(){
     if (contactLine) {
       sheet.mergeCells(`A${row}:G${row}`);
       sheet.getCell(`A${row}`).value = contactLine;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
@@ -1748,7 +1747,7 @@ async function exportProductsExcel(){
     // Title
     sheet.mergeCells(`A${row}:G${row}`);
     sheet.getCell(`A${row}`).value = 'PRODUCT LIBRARY';
-    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getCell(`A${row}`).style = styles.title();
     sheet.getRow(row).height = 24;
     row += 2;
     
@@ -1757,7 +1756,7 @@ async function exportProductsExcel(){
     headers.forEach((h, i) => {
       const cell = sheet.getCell(row, i + 1);
       cell.value = h;
-      cell.style = styles.tableHeader;
+      cell.style = styles.tableHeader();
     });
     sheet.getRow(row).height = 22;
     row++;
@@ -1781,13 +1780,13 @@ async function exportProductsExcel(){
         cell.value = val;
         
         if (colIdx === 0) { // #
-          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+          cell.style = styles.tableCellCenter(isAlt);
         } else if (colIdx === 1 || colIdx === 6) { // Description, Notes
-          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+          cell.style = styles.tableCell(isAlt);
         } else if (colIdx === 2 || colIdx === 3 || colIdx === 5) { // HS, Unit, Currency
-          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+          cell.style = styles.tableCellCenter(isAlt);
         } else if (colIdx === 4) { // Price
-          cell.style = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+          cell.style = styles.tableCellRight(isAlt);
           cell.numFmt = EXCEL_THEME.numberFormats.currency;
         }
       });
@@ -1873,7 +1872,7 @@ async function exportPartiesExcel(){
       views: [{ showGridLines: false }],
     });
     
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     
     // Column widths
     sheet.getColumn(1).width = 6;   // #
@@ -1893,14 +1892,14 @@ async function exportPartiesExcel(){
     // Company header
     sheet.mergeCells(`A${row}:K${row}`);
     sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
-    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getCell(`A${row}`).style = styles.company();
     sheet.getRow(row).height = 28;
     row++;
     
     if (co.address) {
       sheet.mergeCells(`A${row}:K${row}`);
       sheet.getCell(`A${row}`).value = co.address;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 16;
       row++;
     }
@@ -1908,7 +1907,7 @@ async function exportPartiesExcel(){
     if (contactLine) {
       sheet.mergeCells(`A${row}:K${row}`);
       sheet.getCell(`A${row}`).value = contactLine;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
@@ -1917,7 +1916,7 @@ async function exportPartiesExcel(){
     // Title
     sheet.mergeCells(`A${row}:K${row}`);
     sheet.getCell(`A${row}`).value = 'PARTY DIRECTORY';
-    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getCell(`A${row}`).style = styles.title();
     sheet.getRow(row).height = 24;
     row += 2;
     
@@ -1926,7 +1925,7 @@ async function exportPartiesExcel(){
     headers.forEach((h, i) => {
       const cell = sheet.getCell(row, i + 1);
       cell.value = h;
-      cell.style = styles.tableHeader;
+      cell.style = styles.tableHeader();
     });
     sheet.getRow(row).height = 22;
     row++;
@@ -1954,9 +1953,9 @@ async function exportPartiesExcel(){
         cell.value = val;
         
         if (colIdx === 0) { // #
-          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+          cell.style = styles.tableCellCenter(isAlt);
         } else {
-          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+          cell.style = styles.tableCell(isAlt);
         }
       });
       
@@ -2041,7 +2040,7 @@ async function exportShipmentsExcel(){
       views: [{ showGridLines: false }],
     });
     
-    const styles = createStyles(workbook);
+    const styles = createStyles();
     
     // Column widths for 19 columns
     const colWidths = [6, 18, 20, 15, 15, 15, 12, 12, 12, 18, 25, 25, 25, 15, 12, 12, 10, 30, 30];
@@ -2052,14 +2051,14 @@ async function exportShipmentsExcel(){
     // Company header
     sheet.mergeCells(`A${row}:S${row}`);
     sheet.getCell(`A${row}`).value = co.name || 'Your Import & Export Company';
-    sheet.getCell(`A${row}`).style = styles.company;
+    sheet.getCell(`A${row}`).style = styles.company();
     sheet.getRow(row).height = 28;
     row++;
     
     if (co.address) {
       sheet.mergeCells(`A${row}:S${row}`);
       sheet.getCell(`A${row}`).value = co.address;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 16;
       row++;
     }
@@ -2067,7 +2066,7 @@ async function exportShipmentsExcel(){
     if (contactLine) {
       sheet.mergeCells(`A${row}:S${row}`);
       sheet.getCell(`A${row}`).value = contactLine;
-      sheet.getCell(`A${row}`).style = styles.companySmall;
+      sheet.getCell(`A${row}`).style = styles.companySmall();
       sheet.getRow(row).height = 14;
       row++;
     }
@@ -2076,7 +2075,7 @@ async function exportShipmentsExcel(){
     // Title
     sheet.mergeCells(`A${row}:S${row}`);
     sheet.getCell(`A${row}`).value = 'SHIPMENT REGISTER';
-    sheet.getCell(`A${row}`).style = styles.title;
+    sheet.getCell(`A${row}`).style = styles.title();
     sheet.getRow(row).height = 24;
     row += 2;
     
@@ -2085,7 +2084,7 @@ async function exportShipmentsExcel(){
     headers.forEach((h, i) => {
       const cell = sheet.getCell(row, i + 1);
       cell.value = h;
-      cell.style = styles.tableHeader;
+      cell.style = styles.tableHeader();
     });
     sheet.getRow(row).height = 22;
     row++;
@@ -2124,12 +2123,12 @@ async function exportShipmentsExcel(){
         cell.value = val;
         
         if (colIdx === 0) { // #
-          cell.style = isAlt ? styles.tableCellCenterAlt : styles.tableCellCenter;
+          cell.style = styles.tableCellCenter(isAlt);
         } else if (colIdx === 13 || colIdx === 14 || colIdx === 15 || colIdx === 16) { // Gross, Net, Packages
-          cell.style = isAlt ? styles.tableCellRightAlt : styles.tableCellRight;
+          cell.style = styles.tableCellRight(isAlt);
           cell.numFmt = EXCEL_THEME.numberFormats.integer;
         } else {
-          cell.style = isAlt ? styles.tableCellAlt : styles.tableCell;
+          cell.style = styles.tableCell(isAlt);
         }
       });
       

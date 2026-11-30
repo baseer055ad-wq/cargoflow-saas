@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthContext, isAdminRole, getActiveSubscription } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { friendlyDbError } from "@/lib/db-errors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -101,8 +102,9 @@ export async function GET(request: NextRequest) {
     .order("name", { ascending: true });
 
   if (error) {
-    console.error("Parties list failed", error.message);
-    return NextResponse.json({ ok: false, error: "Could not load parties." }, { status: 500 });
+    console.error("Parties list failed", error.message, error.code, error.details);
+    const friendly = friendlyDbError(error, "Could not load parties.");
+    return NextResponse.json({ ok: false, error: friendly.message }, { status: friendly.status });
   }
 
   return NextResponse.json({ ok: true, data: data || [] }, { headers: { "Cache-Control": "no-store" } });
@@ -152,8 +154,9 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    console.error("Party insert failed", error.message);
-    return NextResponse.json({ ok: false, error: "Could not create party." }, { status: 500 });
+    console.error("Party insert failed", error.message, error.code, error.details);
+    const friendly = friendlyDbError(error, "Could not create party.");
+    return NextResponse.json({ ok: false, error: friendly.message }, { status: friendly.status });
   }
 
   return NextResponse.json({ ok: true, data }, { status: 201 });

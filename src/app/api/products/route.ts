@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthContext, isAdminRole, getActiveSubscription } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { friendlyDbError } from "@/lib/db-errors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -74,8 +75,9 @@ export async function GET(request: NextRequest) {
     .order("description", { ascending: true });
 
   if (error) {
-    console.error("Products list failed", error.message);
-    return NextResponse.json({ ok: false, error: "Could not load products." }, { status: 500 });
+    console.error("Products list failed", error.message, error.code, error.details);
+    const friendly = friendlyDbError(error, "Could not load products.");
+    return NextResponse.json({ ok: false, error: friendly.message }, { status: friendly.status });
   }
 
   return NextResponse.json({ ok: true, data: data || [] }, { headers: { "Cache-Control": "no-store" } });
@@ -125,8 +127,9 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    console.error("Product insert failed", error.message);
-    return NextResponse.json({ ok: false, error: "Could not create product." }, { status: 500 });
+    console.error("Product insert failed", error.message, error.code, error.details);
+    const friendly = friendlyDbError(error, "Could not create product.");
+    return NextResponse.json({ ok: false, error: friendly.message }, { status: friendly.status });
   }
 
   return NextResponse.json({ ok: true, data }, { status: 201 });

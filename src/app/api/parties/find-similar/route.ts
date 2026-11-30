@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthContext, isAdminRole, getActiveSubscription } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { friendlyDbError } from "@/lib/db-errors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -48,8 +49,9 @@ export async function GET(request: NextRequest) {
   });
 
   if (error) {
-    console.error("Find similar parties failed", error.message);
-    return NextResponse.json({ ok: false, error: "Could not search parties." }, { status: 500 });
+    console.error("Find similar parties failed", error.message, error.code, error.details);
+    const friendly = friendlyDbError(error, "Could not search parties.");
+    return NextResponse.json({ ok: false, error: friendly.message }, { status: friendly.status });
   }
 
   return NextResponse.json({ ok: true, data: data || [] });
