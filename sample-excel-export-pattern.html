@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CargoFlow — Excel Export Pattern (Commercial Invoice)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'DM Sans', Arial, Helvetica, sans-serif; font-size: 12px; color: #000; margin: 0; padding: 20px; background: #fff; }
+  .sheet { max-width: 1100px; margin: 0 auto; border: 1px solid #999; background: #fff; padding: 0; }
+  .sheet-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .sheet-table td { border: 1px solid #888; padding: 4px 6px; vertical-align: top; height: 20px; }
+  .sheet-table tr { height: 20px; }
+
+  /* Company header - merged across all columns */
+  .h-company { background: #f5f7fb; font-weight: 800; font-size: 14px; text-align: center; }
+  .h-company-small { background: #f5f7fb; font-size: 10px; text-align: center; color: #333; }
+
+  /* Document title - merged across all columns */
+  .h-title { background: #eef; font-weight: bold; font-size: 16px; text-align: center; color: #117dd2; }
+
+  /* Ref / Date / Currency - merged across all columns */
+  .h-info { background: #f5f7fb; font-size: 11px; text-align: center; }
+
+  /* Party section headers - 3 columns side by side */
+  .p-header { background: #dce6f2; font-weight: bold; text-align: center; font-size: 11px; }
+  .p-cell { background: #fff; font-size: 10px; text-align: left; }
+
+  /* Shipping info - label / value two columns */
+  .s-label { background: #f5f7fb; font-weight: bold; font-size: 10px; text-align: left; }
+  .s-value { background: #fff; font-size: 10px; text-align: left; }
+
+  /* Product table headers */
+  .t-header { background: #dce6f2; font-weight: bold; font-size: 10px; text-align: center; }
+  .t-cell { background: #fff; font-size: 10px; text-align: left; }
+  .t-cell-center { text-align: center; }
+  .t-cell-right { text-align: right; }
+
+  /* Total row */
+  .t-total { background: #f5f7fb; font-weight: bold; font-size: 10px; text-align: right; }
+
+  .remarks { background: #fff; font-size: 10px; padding: 6px; border-top: 1px solid #888; }
+  .remarks-label { font-weight: bold; margin-bottom: 4px; display: block; }
+
+  .footer { font-size: 9px; color: #666; margin-top: 12px; text-align: center; }
+
+  .note { background: #fffde7; border: 1px solid #d4b14f; padding: 10px; margin-bottom: 20px; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<div class="note">
+  <b>How to view this:</b> Open this file in your browser, then press <b>Cmd+S</b> (Mac) or <b>Ctrl+S</b> and save as <b>.xls</b> or <b>.xlsx</b>, then open in Excel. <br>
+  This matches exactly what your CargoFlow website downloads when you click <b>"Save as Excel (.xlsx)"</b> on a document.
+</div>
+
+<div class="sheet">
+<table class="sheet-table">
+  <colgroup>
+    <col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:16%">
+  </colgroup>
+
+  <!-- Company header - merged across all columns -->
+  <tr>
+    <td class="h-company" colspan="8">Your Import &amp; Export Company</td>
+  </tr>
+  <tr>
+    <td class="h-company-small" colspan="8">Karachi, Pakistan</td>
+  </tr>
+  <tr>
+    <td class="h-company-small" colspan="8">+92 21 1234567  info@yourcompany.com</td>
+  </tr>
+  <tr>
+    <td class="h-company-small" colspan="8">NTN: 1234567-8  STRN: 9876543-2</td>
+  </tr>
+  <tr><td colspan="8" style="height:8px;"></td></tr>
+
+  <!-- Document title -->
+  <tr>
+    <td class="h-title" colspan="8">COMMERCIAL INVOICE</td>
+  </tr>
+  <tr>
+    <td class="h-info" colspan="8">Ref: CI-00001</td>
+  </tr>
+  <tr>
+    <td class="h-info" colspan="8">Date: 02 Dec 2026</td>
+  </tr>
+  <tr>
+    <td class="h-info" colspan="8">Currency: USD</td>
+  </tr>
+  <tr><td colspan="8" style="height:8px;"></td></tr>
+
+  <!-- Party headers - 3 columns -->
+  <tr>
+    <td class="p-header" colspan="3">SHIPPER / EXPORTER</td>
+    <td class="p-header" colspan="2">CONSIGNEE / BUYER</td>
+    <td class="p-header" colspan="3">NOTIFY PARTY</td>
+  </tr>
+
+  <!-- Party content rows -->
+  <tr>
+    <td class="p-cell" colspan="3">ABC Exports (Pvt) Ltd<br>Plot 12, Industrial Area<br>Karachi, Pakistan<br>NTN: 1234567-8<br>Phone: +92 21 1234567</td>
+    <td class="p-cell" colspan="2">XYZ Trading LLC<br>Office 405, Business Bay<br>Dubai, UAE<br>VAT: TRN-12345678<br>Phone: +971 4 1234567</td>
+    <td class="p-cell" colspan="3">—</td>
+  </tr>
+  <tr>
+    <td class="p-cell" colspan="3"></td>
+    <td class="p-cell" colspan="2"></td>
+    <td class="p-cell" colspan="3"></td>
+  </tr>
+  <tr>
+    <td class="p-cell" colspan="3"></td>
+    <td class="p-cell" colspan="2"></td>
+    <td class="p-cell" colspan="3"></td>
+  </tr>
+  <tr><td colspan="8" style="height:8px;"></td></tr>
+
+  <!-- Shipping information -->
+  <tr>
+    <td class="s-label" colspan="4">Shipment reference</td>
+    <td class="s-value" colspan="4">BL-2026-001</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Vessel / voyage</td>
+    <td class="s-value" colspan="4">MAERSK SEALAND / V2612</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Shipping line</td>
+    <td class="s-value" colspan="4">Maersk Line</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Port of loading</td>
+    <td class="s-value" colspan="4">Port Qasim, Pakistan</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Port of discharge</td>
+    <td class="s-value" colspan="4">Jebel Ali, UAE</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Place of delivery</td>
+    <td class="s-value" colspan="4">Dubai, UAE</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">ETD / ETA</td>
+    <td class="s-value" colspan="4">05 Dec 2026 / 12 Dec 2026</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">BL / booking</td>
+    <td class="s-value" colspan="4">MAEU123456789</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Container / type</td>
+    <td class="s-value" colspan="4">TCNU4567890 / 20' Dry</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Seal no.</td>
+    <td class="s-value" colspan="4">SEAL998877</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Packages</td>
+    <td class="s-value" colspan="4">15</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Gross / net weight KG</td>
+    <td class="s-value" colspan="4">370 / 345</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Incoterm</td>
+    <td class="s-value" colspan="4">FOB</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Payment terms</td>
+    <td class="s-value" colspan="4">30 days</td>
+  </tr>
+  <tr>
+    <td class="s-label" colspan="4">Country of origin</td>
+    <td class="s-value" colspan="4">Pakistan</td>
+  </tr>
+  <tr><td colspan="8" style="height:8px;"></td></tr>
+
+  <!-- Product table headers -->
+  <tr>
+    <td class="t-header">#</td>
+    <td class="t-header">Description of goods</td>
+    <td class="t-header">HS code</td>
+    <td class="t-header">Qty</td>
+    <td class="t-header">Unit</td>
+    <td class="t-header">Unit price</td>
+    <td class="t-header">Gross KG</td>
+    <td class="t-header">Amount</td>
+  </tr>
+
+  <!-- Product data rows -->
+  <tr>
+    <td class="t-cell t-cell-center">1</td>
+    <td class="t-cell">Cotton Fabrics — Assorted</td>
+    <td class="t-cell t-cell-center">5208.1100</td>
+    <td class="t-cell t-cell-center">500</td>
+    <td class="t-cell t-cell-center">PCS</td>
+    <td class="t-cell t-cell-right">5.00</td>
+    <td class="t-cell t-cell-center">250</td>
+    <td class="t-cell t-cell-right">2,500.00</td>
+  </tr>
+  <tr>
+    <td class="t-cell t-cell-center">2</td>
+    <td class="t-cell">Sports Wear — Track Suits</td>
+    <td class="t-cell t-cell-center">6211.3300</td>
+    <td class="t-cell t-cell-center">200</td>
+    <td class="t-cell t-cell-center">PCS</td>
+    <td class="t-cell t-cell-right">12.00</td>
+    <td class="t-cell t-cell-center">120</td>
+    <td class="t-cell t-cell-right">2,400.00</td>
+  </tr>
+
+  <!-- Total row -->
+  <tr>
+    <td class="t-total" colspan="6">Total</td>
+    <td class="t-total" colspan="1"></td>
+    <td class="t-total">4,900.00</td>
+  </tr>
+
+  <tr><td colspan="8" style="height:8px;"></td></tr>
+
+  <!-- Remarks -->
+  <tr>
+    <td colspan="8">
+      <div class="remarks">
+        <span class="remarks-label">Terms &amp; Remarks:</span>
+        I hereby certify that this invoice shows the actual price of the goods described, that no other invoice has been issued, and that all particulars are true and correct.
+      </div>
+    </td>
+  </tr>
+
+</table>
+</div>
+
+<div class="footer">Prepared with CargoFlow Pakistan · Draft / preparation record only · Exported from your website</div>
+
+</body>
+</html>
