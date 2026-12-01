@@ -1702,7 +1702,7 @@ function renderBL(pdf,k,d,co){
   let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
   k.y=top-Math.max(h1,h2,h3)-8
 
-  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d).concat([['Freight terms',d.freightTerms],['Number of originals',d.originals],['Place of issue',d.placeOfIssue]]),{size:7.5,rowH:14})
   k.y-=6
 
   if((d.lines||[]).length){
@@ -1714,7 +1714,7 @@ function renderBL(pdf,k,d,co){
 
   const lineTotal=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
   const totalStr=k.S(d.currency||'USD')+' '+N(lineTotal).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
-  k.tableTotal(sumW-140,'Total value (informational)',totalStr,{accentRgb:A})
+  k.tableTotal(W-140,'Total value (informational)',totalStr,{accentRgb:A})
   k.y-=10
 
   k.noteBox(d.remarks||'—',{title:'Terms & Remarks'})
@@ -1761,7 +1761,7 @@ function renderGD(pdf,k,d,co){
   let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'DECLARANT',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
   k.y=top-Math.max(h1,h2,h3)-8
 
-  const gdRows=[['GD reference',d.gdRef],['Collectorate',d.collectorate],['Agent / license',d.agent],['Importer NTN',d.ntn],['STRN',d.strn],['IGM / EGM',d.igm],['Country of origin',d.originCountry],['Assessable value PKR',d.assessable],['Duty / taxes PKR',d.duty]].filter(r=>r[1])
+  const gdRows=[['Declaration type',d.gdKind==='import'?'Import GD (Form I)':'Export GD (Form E)'],['GD reference',d.gdRef],['Collectorate',d.collectorate],['Agent / license',d.agent],['Importer NTN',d.ntn],['STRN',d.strn],['IGM / EGM',d.igm],['Country of origin',d.originCountry],['Assessable value PKR',d.assessable],['Duty / taxes PKR',d.duty]].filter(r=>r[1])
   k.table(k.margin,[120,W-120],['Field','Value'],gdRows,{size:7.5,rowH:14})
   k.y-=6
 
@@ -1816,7 +1816,7 @@ function renderOrigin(pdf,k,d,co){
   let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
   k.y=top-Math.max(h1,h2,h3)-8
 
-  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d).concat([['Origin criterion',d.originCriterion],['Certificate / application no.',d.certificateNo],['Issuing chamber',d.chamber]]),{size:7.5,rowH:14})
   k.y-=6
 
   if((d.lines||[]).length){
@@ -2445,7 +2445,7 @@ async function exportProductsPdf(){
     y-=cellH
     db.products.forEach((p,idx)=>{
       if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
-      const vals=[idx+1,sane(p.description.slice(0,80)),sane(p.hs||''),p.unit||'PCS',N(p.price).toFixed(2),p.currency||'USD']
+      const vals=[idx+1,sane(p.description.slice(0,80)),sane(p.hs_code||p.hs||''),p.unit||'PCS',N(p.default_price||p.price).toFixed(2),p.currency||'USD']
       vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
       y-=cellH
     })
@@ -2952,7 +2952,7 @@ Object.assign(act, cloudAct);
 
 function updateNet(){let el=$('#netStatus'),online=navigator.onLine;el.classList.toggle('offline',!online);el.innerHTML=`<span class="dot"></span> ${online?'Online':'Offline'}`}
 document.addEventListener('click',e=>{let btn=e.target.closest('[data-act]');if(btn){if(btn.closest('form')&&btn.tagName==='BUTTON')e.preventDefault();let action=act[btn.dataset.act];if(action)action(btn);return}let nav=e.target.closest('[data-page]');if(nav){switchPage(nav.dataset.page);return}});
-document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs,unit:p.unit,unitPrice:p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('.partySelect')){await autoFillPartyFromDropdown(e.target, e.target.dataset.role);return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}
+document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs_code||p.hs,unit:p.unit,unitPrice:p.default_price||p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('.partySelect')){await autoFillPartyFromDropdown(e.target, e.target.dataset.role);return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}
 if(e.target.matches('[data-change="calcShipment"]')){let s=db.shipments.find(x=>x.id===e.target.value);if(s){let form=$('#freightForm');if(N(s.goodsValue)>0)form.elements.goodsValue.value=s.goodsValue;if(N(s.packages)>0)form.elements.qty.value=s.packages;if(N(s.volume)>0)form.elements.volume.value=s.volume;if(N(s.grossWeight)>0)form.elements.chargeWeight.value=s.grossWeight;calculateFreight();toast('Linked calculation to shipment '+(s.ref||'Untitled'))}return}});
 document.addEventListener('input',e=>{if(e.target.closest('#lineRows')||e.target.matches('#docForm [name=currency]'))recalcLines();if(e.target.closest('#freightForm'))calculateFreight();if(e.target.matches('#f_fxAmount'))updateFxUI()});
 $('#mobileMenu').addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
@@ -2968,4 +2968,9 @@ window.addEventListener('online',updateNet);window.addEventListener('offline',up
 })();
 
 updateNet();
+
+// ===== Test hook (inert in production; only set globalThis.__CF_TEST_HOOK__=null before load to enable) =====
+if(typeof globalThis!=='undefined'&&globalThis.__CF_TEST_HOOK__===null){
+  globalThis.__CF_TEST_HOOK__={get db(){return db},set db(v){db=v},printDocument,exportBackup:act.exportBackup,exportPDF,exportExcelPro,exportExcel,exportFreightPdf,exportFreightExcel,exportFxPdf,exportFxExcel,exportFxMatrixPdf,exportFxMatrixExcel,exportPartiesPdf,exportPartiesExcel,exportProductsPdf,exportProductsExcel,exportShipmentsPdf,exportShipmentsExcel,csvExport,wordDocument,docMarkup,paperCSS,freightCalc,calculateFreight,DOCS,persist};
+}
 })();

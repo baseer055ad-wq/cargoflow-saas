@@ -1,0 +1,654 @@
+{
+  "company": {
+    "name": "Meridian Trading Company",
+    "address": "Plot 25, Sector 15, Korangi Industrial Area, Karachi 74900, Pakistan",
+    "email": "exports@meridiantrading.com.pk",
+    "phone": "+92 21 3506 1234",
+    "ntn": "4210234-7",
+    "strn": "3277876000136",
+    "currency": "USD"
+  },
+  "parties": [
+    {
+      "id": "p1",
+      "role": "shipper",
+      "name": "Meridian Trading Company",
+      "address": "Plot 25, Sector 15, Korangi Industrial Area",
+      "city": "Karachi",
+      "country": "Pakistan",
+      "phone": "+92 21 3506 1234",
+      "email": "exports@meridiantrading.com.pk",
+      "contact": "Baseer Israr",
+      "contact_person": "Baseer Israr",
+      "tax": "4210234-7",
+      "tax_registration": "4210234-7",
+      "notes": ""
+    },
+    {
+      "id": "p2",
+      "role": "consignee",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12",
+      "city": "Hamburg",
+      "country": "Germany",
+      "phone": "+49 40 998 23451",
+      "email": "import@nordsee-handels.de",
+      "contact": "Klaus Werner",
+      "contact_person": "Klaus Werner",
+      "tax": "DE812345678",
+      "tax_registration": "DE812345678"
+    },
+    {
+      "id": "p3",
+      "role": "notify",
+      "name": "Translog Spedition GmbH",
+      "address": "Am Hafen 3",
+      "city": "Bremen",
+      "country": "Germany",
+      "phone": "+49 421 555 0100",
+      "email": "ops@translog.de",
+      "contact": "Anna Meyer",
+      "contact_person": "Anna Meyer"
+    }
+  ],
+  "products": [
+    {
+      "id": "pr1",
+      "description": "Stainless steel kitchen sink - single bowl, brushed finish",
+      "hs_code": "7324.1000",
+      "unit": "PCS",
+      "default_price": 52,
+      "currency": "USD",
+      "is_favorite": true
+    },
+    {
+      "id": "pr2",
+      "description": "Stainless steel kitchen sink - double bowl, brushed finish",
+      "hs_code": "7324.1000",
+      "unit": "PCS",
+      "default_price": 68.5,
+      "currency": "USD",
+      "is_favorite": true
+    }
+  ],
+  "shipments": [
+    {
+      "id": "s1",
+      "ref": "SHP-2026-014",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "status": "In transit",
+      "container": "MSCU 456789-0",
+      "goods": "Stainless steel kitchen sinks",
+      "packages": 850,
+      "grossWeight": 12500,
+      "volume": 24.5,
+      "goodsValue": 48200
+    }
+  ],
+  "documents": [
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d1",
+      "type": "commercial",
+      "number": "CI-2026-0007"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-20",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d2",
+      "type": "proforma",
+      "number": "PI-2026-0008"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d3",
+      "type": "packing",
+      "number": "PL-2026-0009"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d4",
+      "type": "bl",
+      "number": "BL-2026-0010",
+      "freightTerms": "Prepaid",
+      "originals": "3",
+      "placeOfIssue": "Karachi, Pakistan"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d5",
+      "type": "gd",
+      "number": "GD-2026-0011",
+      "gdKind": "export",
+      "gdRef": "GD-KHI-88231",
+      "collectorate": "Collectorate of Customs, Appraiser West, Karachi"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d6",
+      "type": "do",
+      "number": "DO-2026-0012",
+      "doNumber": "DO-2026-0512",
+      "validUntil": "2026-12-31",
+      "terminal": "QICT Port Qasim, Karachi"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d7",
+      "type": "booking",
+      "number": "SI-2026-0013",
+      "container": "1 x 40HC MSCU 456789-0"
+    },
+    {
+      "currency": "USD",
+      "date": "2026-11-30",
+      "shipper": "p1",
+      "consignee": "p2",
+      "notify": "p3",
+      "vessel": "MSC AURORA",
+      "voyage": "126W",
+      "shippingLine": "MSC Mediterranean Shipping Company",
+      "pol": "Karachi, Pakistan (PKKHI)",
+      "pod": "Hamburg, Germany (DEHAM)",
+      "delivery": "Berlin, Germany (inland)",
+      "etd": "2026-11-28",
+      "eta": "2026-12-18",
+      "countryOfExport": "Pakistan",
+      "countryOfDestination": "Germany",
+      "purposeOfExport": "Commercial sale",
+      "incoterm": "CIF Hamburg",
+      "payment": "Irrevocable L/C at sight",
+      "country": "Pakistan",
+      "signatoryName": "Baseer Israr",
+      "signatoryTitle": "Export Manager",
+      "signatoryDate": "2026-11-30",
+      "name": "Nordsee Handels GmbH",
+      "address": "Hafenstrasse 12, 20359 Hamburg",
+      "taxId": "DE 812 345 678",
+      "regId": "HRB 12345 B",
+      "phone": "+49 40 998 23451",
+      "lines": [
+        {
+          "description": "Stainless steel kitchen sinks, single bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 450,
+          "unit": "PCS",
+          "unitPrice": 52,
+          "weight": 6750,
+          "packages": 450,
+          "measurement": "12.80"
+        },
+        {
+          "description": "Stainless steel kitchen sinks, double bowl, brushed finish",
+          "hs": "7324.1000",
+          "qty": 400,
+          "unit": "PCS",
+          "unitPrice": 68.5,
+          "weight": 5760,
+          "packages": 400,
+          "measurement": "11.72"
+        }
+      ],
+      "remarks": "Goods packed in export-quality cartons on 20 pallets. Certificate of origin to follow by courier.",
+      "id": "d8",
+      "type": "origin",
+      "number": "CO-2026-0014",
+      "originCriterion": "W",
+      "certificateNo": "COO-2026-0342",
+      "chamber": "Karachi Chamber of Commerce & Industry"
+    }
+  ],
+  "rates": {
+    "USD-PKR": {
+      "rate": 278.5,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "USD-EUR": {
+      "rate": 0.9214,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "USD-GBP": {
+      "rate": 0.7852,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "USD-CNY": {
+      "rate": 7.2431,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "USD-AED": {
+      "rate": 3.6725,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "EUR-USD": {
+      "rate": 1.0853,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "EUR-PKR": {
+      "rate": 256.62,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "EUR-GBP": {
+      "rate": 0.8521,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "EUR-CNY": {
+      "rate": 7.8615,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "GBP-USD": {
+      "rate": 1.2735,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "GBP-PKR": {
+      "rate": 354.65,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "GBP-EUR": {
+      "rate": 1.1736,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "CNY-USD": {
+      "rate": 0.1381,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "CNY-PKR": {
+      "rate": 38.45,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "AED-USD": {
+      "rate": 0.2723,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "AED-PKR": {
+      "rate": 75.85,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "PKR-USD": {
+      "rate": 0.00359,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "PKR-AED": {
+      "rate": 0.01318,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "PKR-CNY": {
+      "rate": 0.02601,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    },
+    "PKR-EUR": {
+      "rate": 0.0039,
+      "date": "2026-12-01",
+      "source": "open.er-api.com"
+    }
+  },
+  "settings": {},
+  "counter": 15,
+  "backupVersion": 1,
+  "exportedAt": "2026-12-01T23:22:56.560Z"
+}

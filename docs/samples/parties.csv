@@ -1,0 +1,4 @@
+name,role,address,city,country,contact,phone,email,tax,notes
+"Meridian Trading Company","shipper","Plot 25, Sector 15, Korangi Industrial Area","Karachi","Pakistan","Baseer Israr","+92 21 3506 1234","exports@meridiantrading.com.pk","4210234-7",""
+"Nordsee Handels GmbH","consignee","Hafenstrasse 12","Hamburg","Germany","Klaus Werner","+49 40 998 23451","import@nordsee-handels.de","DE812345678",""
+"Translog Spedition GmbH","notify","Am Hafen 3","Bremen","Germany","Anna Meyer","+49 421 555 0100","ops@translog.de","",""
