@@ -363,8 +363,137 @@ function readLines(){return [...document.querySelectorAll('#lineRows tr')].map(t
 function recalcLines(){let target=$('#invoiceTotals');if(!target)return;let ls=readLines();let currency=$('#docForm [name=currency]')?.value||'USD';let total=ls.reduce((a,l)=>a+N(l.qty)*N(l.unitPrice),0),qty=ls.reduce((a,l)=>a+N(l.qty),0),weight=ls.reduce((a,l)=>a+N(l.weight),0);target.innerHTML=`<div class="totalrow"><span>Total quantity</span><b>${qty.toLocaleString()}</b></div><div class="totalrow"><span>Gross weight (line totals)</span><b>${weight.toLocaleString()} kg</b></div><div class="totalrow big"><span>Total value</span><span>${money(total,currency)}</span></div>`}
 function preview(){let d=db.documents.find(x=>x.id===editId);return `${title('Document preview','Check before printing or exporting.',button('← Documents','goDocs','outline'))}${d?card(DOCS[d.type]?.title||'Document',`${button('Print / Save PDF','printDoc','primary',`data-id="${d.id}"`)} ${button('Save as PDF','pdfDoc','dark',`data-id="${d.id}"`)} ${button('Save as Excel (.xlsx)','excelDoc','outline',`data-id="${d.id}"`)} ${button('Word-compatible .doc','wordDoc','outline',`data-id="${d.id}"`)} ${button('Edit','editDoc','outline',`data-id="${d.id}"`)}<div class="hint" style="margin-top:12px">Save as PDF creates a programmatic PDF. Save as Excel downloads an editable .xlsx spreadsheet. Print → Save as PDF uses your browser's print dialog. The Word-compatible .doc is an editable HTML-based document, not a native .docx.</div><div style="margin-top:20px;border:1px solid #e3e8ec;padding:15px;background:white">${docMarkup(d)}</div>`):empty('Document not found')}`}
 function partBlock(label,pid,manual){let p=db.parties.find(x=>x.id===pid);let val=p?`${p.name}\n${p.address||''}\n${p.city||''} ${p.country||''}\n${p.phone||''}\n${p.email||''}\n${p.tax?'Tax / NTN: '+p.tax:''}`:manual||'—';return `<div class="part"><b>${esc(label)}</b><div style="white-space:pre-wrap;line-height:1.55">${esc(val)}</div></div>`}
-function docMarkup(d){let lineTotal=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0);let co=db.company;let type=DOCS[d.type]?.title||d.type;return `<div class="paper"><div class="paper-head"><div><h1>${esc(co.name)}</h1><p>${esc(co.address||'')}<br>${esc(co.phone||'')} ${esc(co.email||'')}<br>${co.ntn?'NTN: '+esc(co.ntn):''}</p></div><div style="text-align:right"><h2>${esc(type).toUpperCase()}</h2><b>${esc(d.number||'')}</b><p>Date: ${esc(d.date||'')}<br>Currency: ${esc(d.currency||'USD')}</p></div></div><div class="paper-parts">${partBlock('SHIPPER / EXPORTER',d.shipper,d.manualShipper)}${partBlock('CONSIGNEE / BUYER',d.consignee,d.manualConsignee)}${partBlock('NOTIFY PARTY',d.notify,d.manualNotify)}</div><table class="paper-summary"><tbody>${[['Shipment reference',d.reference],['Vessel / voyage',[d.vessel,d.voyage].filter(Boolean).join(' / ')],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',[d.etd,d.eta].filter(Boolean).join(' / ')],['BL / booking',d.blNo],['Container / type',[d.container,d.containerType].filter(Boolean).join(' / ')],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',[d.grossWeight,d.netWeight].filter(Boolean).join(' / ')],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1]).map(x=>`<tr><th>${esc(x[0])}</th><td>${esc(x[1])}</td></tr>`).join('')}</tbody></table>${(d.lines||[]).length?`<table class="paper-items"><thead><tr><th>#</th><th>Description of goods</th><th>HS code</th><th>Qty / unit</th><th>Unit price</th><th>Gross KG</th><th>Packages</th><th>Amount</th></tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${esc(l.description)}</td><td>${esc(l.hs)}</td><td>${esc(l.qty)} ${esc(l.unit)}</td><td>${N(l.unitPrice).toFixed(2)}</td><td>${esc(l.weight)}</td><td>${esc(l.packages)}</td><td>${(N(l.qty)*N(l.unitPrice)).toFixed(2)}</td></tr>`).join('')}</tbody></table><div class="paper-total">TOTAL: ${money(lineTotal,d.currency)}</div>`:''}${d.type==='gd'?`<table class="paper-summary"><tbody>${[['GD reference',d.gdRef],['Collectorate',d.collectorate],['Agent',d.agent],['NTN',d.ntn],['STRN',d.strn],['IGM / EGM',d.igm],['Origin',d.originCountry],['Assessable PKR',d.assessable],['Duty/tax PKR',d.duty]].map(x=>`<tr><th>${esc(x[0])}</th><td>${esc(x[1]||'—')}</td></tr>`).join('')}</tbody></table>`:''}${d.type==='do'?`<p>Delivery order: ${esc(d.doNumber||'—')} · Release until: ${esc(d.validUntil||'—')} · Terminal: ${esc(d.terminal||'—')}</p>`:''}<p style="white-space:pre-wrap;font-size:12px"><b>Remarks / instructions:</b> ${esc(d.remarks||'—')}</p><div class="paper-bottom"><div>Prepared by / authorized signature:<br><br>____________________________</div><div>Company stamp:<br><br>____________________________</div></div><div class="paper-footer">Prepared with CargoFlow Pakistan. Draft / preparation record only; not a government-issued, carrier-issued or certified original.</div></div>`}
-function paperCSS(){return `body{font-family:Arial,sans-serif;color:#203145;margin:24px} .paper{max-width:980px;margin:auto;font-size:12px} .paper-head{display:flex;justify-content:space-between;border-bottom:3px solid #0b6580;padding-bottom:20px;gap:24px}.paper-head h1{font-size:21px;margin:0 0 8px}.paper-head h2{font-size:20px;color:#0b6580;margin:0 0 8px}.paper-head p{font-size:11px;line-height:1.55}.paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #ccd8df;margin:20px 0}.part{padding:12px;border-right:1px solid #ccd8df;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#08657e;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #ccd8df;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #cad5dc;padding:8px;text-align:left}.paper-items th{background:#eaf4f6}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#085f77}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ddd;margin-top:40px;padding-top:12px}@media print{body{margin:8mm}.paper{max-width:none}.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
+function docMarkup(d) {
+  let lineTotal = (d.lines || []).reduce((n, l) => n + N(l.qty) * N(l.unitPrice), 0);
+  let co = db.company;
+  let type = DOCS[d.type]?.title || d.type;
+  let isInv = d.type === 'commercial' || d.type === 'proforma';
+
+  // Build header
+  let headerHtml = '<div class="paper"><div class="paper-head"><div><h1>' + esc(co.name) + '</h1>' +
+    '<p>' + esc(co.address || '') + '<br>' + esc(co.phone || '') + ' ' + esc(co.email || '') +
+    (co.ntn ? 'NTN: ' + esc(co.ntn) : '') + '</p></div>' +
+    '<div style="text-align:right"><h2>' + esc(type).toUpperCase() + '</h2>' +
+    '<b>' + esc(d.number || '') + '</b><p>Date: ' + esc(d.date || '') + '<br>Currency: ' + esc(d.currency || 'USD') + '</p></div></div>';
+
+  // Build party section
+  let partyHtml;
+  if (isInv) {
+    partyHtml = '<div class="party-row">' +
+      '<div class="party-col"><div class="party-title">SHIPPER / EXPORTER</div>' + partBlock('SHIPPER / EXPORTER', d.shipper, d.manualShipper) + '</div>' +
+      '<div class="party-col"><div class="party-title">INVOICE DETAILS</div>' +
+        '<div class="party-field"><span class="party-label">Invoice Number</span><span class="party-val">' + (d.number || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Country of Export</span><span class="party-val">' + (d.countryOfExport || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Country of Destination</span><span class="party-val">' + (d.countryOfDestination || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Purpose of Export</span><span class="party-val">' + (d.purposeOfExport || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Date of Exportation</span><span class="party-val">' + (d.date || '') + '</span></div>' +
+      '</div></div>' +
+      '<div class="party-row">' +
+      '<div class="party-col"><div class="party-title">CONSIGNEE / BUYER</div>' + partBlock('CONSIGNEE / BUYER', d.consignee, d.manualConsignee) + '</div>' +
+      '<div class="party-col"><div class="party-title">IMPORT IF OTHER THAN CONSIGNEE</div>' +
+        '<div class="party-field"><span class="party-label">Name</span><span class="party-val">' + (d.name || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Country</span><span class="party-val">' + (d.country || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Address</span><span class="party-val">' + (d.address || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Tax ID</span><span class="party-val">' + (d.taxId || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Reg #</span><span class="party-val">' + (d.regId || '') + '</span></div>' +
+        '<div class="party-field"><span class="party-label">Phone</span><span class="party-val">' + (d.phone || '') + '</span></div>' +
+      '</div></div>';
+  } else {
+    partyHtml = '<div class="paper-parts">' + partBlock('SHIPPER / EXPORTER', d.shipper, d.manualShipper) + partBlock('CONSIGNEE / BUYER', d.consignee, d.manualConsignee) + partBlock('NOTIFY PARTY', d.notify, d.manualNotify) + '</div>';
+  }
+
+  // Build shipping summary table
+  let shippingRows = [
+    ['Shipment reference', d.reference],
+    ['Vessel / voyage', [d.vessel, d.voyage].filter(Boolean).join(' / ')],
+    ['Shipping line', d.shippingLine],
+    ['Port of loading', d.pol],
+    ['Port of discharge', d.pod],
+    ['Place of delivery', d.delivery],
+    ['ETD / ETA', [d.etd, d.eta].filter(Boolean).join(' / ')],
+    ['BL / booking', d.blNo],
+    ['Container / type', [d.container, d.containerType].filter(Boolean).join(' / ')],
+    ['Seal no.', d.seal],
+    ['Packages', d.packages],
+    ['Gross / net weight KG', [d.grossWeight, d.netWeight].filter(Boolean).join(' / ')],
+    ['Incoterm', d.incoterm],
+    ['Payment terms', d.payment],
+    ['Country of origin', d.country]
+  ].filter(x => x[1]).map(x => '<tr><th>' + esc(x[0]) + '</th><td>' + esc(x[1]) + '</td></tr>').join('');
+  let shippingHtml = '<table class="paper-summary"><tbody>' + shippingRows + '</tbody></table>';
+
+  // Build items table
+  let itemsHtml = '';
+  if ((d.lines || []).length) {
+    let rows = d.lines.map((l, i) => '<tr><td class="center">' + (i + 1) + '</td><td>' + esc(l.description) + '</td><td>' + esc(l.hs) + '</td><td class="center">' + esc(l.qty) + '</td><td class="center">' + esc(l.unit) + '</td><td class="right">' + N(l.unitPrice).toFixed(2) + '</td><td class="center">' + esc(l.weight) + '</td><td class="center">' + esc(l.packages) + '</td><td class="right">' + (N(l.qty) * N(l.unitPrice)).toFixed(2) + '</td></tr>').join('');
+    itemsHtml = '<table class="items"><thead><tr><th>#</th><th>Description of goods</th><th>HS code</th><th class="center">Qty</th><th class="center">Unit</th><th class="right">Unit price</th><th class="center">Gross KG</th><th class="center">Packages</th><th class="right">Amount</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  // Build totals
+  let totalsHtml;
+  if (isInv) {
+    totalsHtml = '<div class="totals-block"><div class="lbl">Freight Costs</div><div class="row"><span>USD</span><span class="num">0.00</span></div></div>' +
+      '<div class="totals-block"><div class="lbl">Insurance Costs</div><div class="row"><span>USD</span><span class="num">0.00</span></div></div>' +
+      '<div class="totals-block"><div class="lbl">Additional Costs</div><div class="row"><span>USD</span><span class="num">0.00</span></div></div>' +
+      '<div class="totals-block grand"><div class="lbl">TOTAL TO PAY</div><div class="row"><span>' + esc(d.currency || 'USD') + '</span><span>' + money(lineTotal, d.currency) + '</span></div></div>';
+  } else {
+    totalsHtml = '<div class="paper-total">TOTAL: ' + money(lineTotal, d.currency) + '</div>';
+  }
+
+  // GD section
+  let gdHtml = '';
+  if (d.type === 'gd') {
+    let gdRows = [
+      ['GD reference', d.gdRef],
+      ['Collectorate', d.collectorate],
+      ['Agent', d.agent],
+      ['NTN', d.ntn],
+      ['STRN', d.strn],
+      ['IGM / EGM', d.igm],
+      ['Origin', d.originCountry],
+      ['Assessable PKR', d.assessable],
+      ['Duty/tax PKR', d.duty]
+    ].map(x => '<tr><th>' + esc(x[0]) + '</th><td>' + esc(x[1] || '—') + '</td></tr>').join('');
+    gdHtml = '<table class="paper-summary"><tbody>' + gdRows + '</tbody></table>';
+  }
+
+  // DO section
+  let doHtml = '';
+  if (d.type === 'do') {
+    doHtml = '<p>Delivery order: ' + esc(d.doNumber || '—') + ' · Release until: ' + esc(d.validUntil || '—') + ' · Terminal: ' + esc(d.terminal || '—') + '</p>';
+  }
+
+  // Remarks
+  let remarksHtml = '<p style="white-space:pre-wrap;font-size:12px"><b>Remarks / instructions:</b> ' + esc(d.remarks || '—') + '</p>';
+
+  // Bottom section
+  let bottomHtml;
+  if (isInv) {
+    let sigName = d.manualShipper || d.shipper?.name || '[First Name & Last Name]';
+    let sigTitle = d.manualShipper || d.shipper?.position || '[Position in the Company]';
+    let sigDate = d.manualShipper || d.shipper?.date || '[Date]';
+    bottomHtml = '<div class="declaration">I hereby certify that this invoice shows the actual price of goods described, that no other invoice has been issued, and that all particulars are true and correct.</div>' +
+      '<div class="signatures">' +
+        '<div class="sig-col"><div>Shipper / Exporter</div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Name</span><span class="party-val">' + sigName + '</span></div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Job Title</span><span class="party-val">' + sigTitle + '</span></div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Date</span><span class="party-val">' + sigDate + '</span></div>' +
+          '<div class="sig-line">Signature</div></div>' +
+        '<div class="sig-col"><div>Shipper / Exporter</div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Name</span><span class="party-val">' + sigName + '</span></div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Job Title</span><span class="party-val">' + sigTitle + '</span></div>' +
+          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Date</span><span class="party-val">' + sigDate + '</span></div>' +
+          '<div class="sig-line">Signature</div></div>' +
+      '</div>';
+  } else {
+    bottomHtml = '<div class="paper-bottom"><div>Prepared by / authorized signature:<br><br>____________________________</div><div>Company stamp:<br><br>____________________________</div></div>';
+  }
+
+  let footerHtml = '<div class="page-footer">Prepared with CargoFlow Pakistan. Draft / preparation record only; not a government-issued, carrier-issued or certified original.</div></div>';
+
+  return headerHtml + partyHtml + shippingHtml + itemsHtml + totalsHtml + gdHtml + doHtml + remarksHtml + bottomHtml + footerHtml;
+}
+function paperCSS(){return `body{font-family:Arial,sans-serif;color:#000;margin:20px} .paper{max-width:980px;margin:auto;border:1px solid #000;padding:22px;font-size:11.5px} .paper-head{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:14px;margin-bottom:14px} .paper-head h1{font-size:22px;margin:0 0 4px;color:#117dd2;text-align:right} .paper-head h1 span{display:block;font-size:13px;color:#000;font-weight:normal} .paper-head .logo{font-weight:800;font-size:15px;color:#117dd2} .party-row{display:flex;gap:16px;margin-bottom:14px} .party-col{flex:1;border:1px solid #000;padding:8px} .party-title{font-weight:bold;font-size:11px;margin-bottom:6px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .party-field{display:flex;justify-content:space-between;margin-bottom:3px} .party-label{font-weight:bold;width:45%} .party-val{border-bottom:1px solid #999;min-width:110px;padding-bottom:1px} table.items{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:10.5px} table.items th,table.items td{border:1px solid #000;padding:4px 6px;text-align:left} table.items th{background:#eef;font-weight:bold;text-align:center} table.items td.center{text-align:center} table.items td.right{text-align:right} .totals-block{float:right;width:220px;border:1px solid #000;margin:0 0 14px 14px} .totals-block .lbl{font-weight:bold;font-size:11px;margin-bottom:4px;text-align:center} .totals-block .row{display:flex;justify-content:space-between;margin-bottom:2px;font-size:10px} .totals-block .grand{background:#117dd2;color:#fff;font-weight:bold;margin-top:5px;padding-top:3px;border-top:2px solid #000} .declaration{border:1px solid #000;padding:8px;font-size:10px;line-height:1.4;margin-bottom:14px} .signatures{display:flex;gap:16px;margin-top:20px} .sig-col{flex:1;border-top:1px solid #000;padding-top:6px} .sig-line{border-top:1px solid #000;margin-top:34px;padding-top:3px;font-size:10px} .page-footer{font-size:9px;color:#555;margin-top:20px;text-align:center;border-top:1px solid #ccc;padding-top:8px} .paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #000;margin:20px 0}.part{padding:12px;border-right:1px solid #000;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#000;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #000;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #000;padding:8px;text-align:left}.paper-items th{background:#eef}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#000}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ccc;margin-top:40px;padding-top:12px} @media print{body{margin:0}.paper{border:none;box-shadow:none}.party-col,.items,.totals-block,.declaration,.signatures,.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
 function download(filename,content,mime='text/plain'){let b=new Blob([content],{type:mime}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 function printDocument(d){let w=window.open('','_blank');if(!w){toast('Please allow pop-ups, then try printing again.');return}w.document.open();w.document.write(`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function wordDocument(d){download((d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.doc',`<html><head><meta charset="utf-8"><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`,'application/msword')}
@@ -840,8 +969,10 @@ async function exportExcelPro(d) {
     row++; // Empty row
     
     // ========================================================================
-    // PARTY SECTION: Shipper, Consignee, Notify Party (3-column layout)
+    // PARTY SECTION: 2x2 grid for invoices, 3-column for other docs
     // ========================================================================
+    const isInvoice = d.type === 'commercial' || d.type === 'proforma';
+    
     const shipper = db.parties.find(x => x.id === d.shipper);
     const consignee = db.parties.find(x => x.id === d.consignee);
     const notify = db.parties.find(x => x.id === d.notify);
@@ -850,50 +981,141 @@ async function exportExcelPro(d) {
     const consigneeText = formatPartyForExcel(consignee, d.manualConsignee);
     const notifyText = formatPartyForExcel(notify, d.manualNotify);
     
-    // Calculate column ranges for 3-party layout
     const colCount = maxCol;
-    const colsPerParty = Math.floor(colCount / 3);
-    const partyRanges = [
-      { start: 1, end: colsPerParty },
-      { start: colsPerParty + 1, end: colsPerParty * 2 },
-      { start: colsPerParty * 2 + 1, end: colCount },
-    ];
     
-    // Section headers row using config
-    const partyHeaders = config.partyHeaders || ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'];
-    partyHeaders.forEach((header, i) => {
-      const range = partyRanges[i];
-      const startLetter = String.fromCharCode(64 + range.start);
-      const endLetter = String.fromCharCode(64 + range.end);
-      sheet.getCell(`${startLetter}${row}`).value = header;
-      sheet.getCell(`${startLetter}${row}`).style = styles.sectionHeader();
-      sheet.mergeCells(`${startLetter}${row}:${endLetter}${row}`);
-    });
-    
-    sheet.getRow(row).height = 20;
-    row++;
-    
-    // Party content - calculate needed rows based on content
-    const partyLines = [
-      shipperText.split('\n'),
-      consigneeText.split('\n'),
-      notifyText.split('\n'),
-    ];
-    const maxLines = Math.max(...partyLines.map(l => l.length), 6); // minimum 6 rows
-    
-    for (let i = 0; i < maxLines; i++) {
-      partyLines.forEach((lines, partyIdx) => {
-        const range = partyRanges[partyIdx];
+    if (isInvoice) {
+      // 2x2 grid: Row 1 = Shipper (left half) | Invoice Details (right half)
+      //           Row 2 = Consignee (left half) | Import Party (right half)
+      const halfCol = Math.floor(colCount / 2);
+      const leftRange = { start: 1, end: halfCol };
+      const rightRange = { start: halfCol + 1, end: colCount };
+      const leftStart = String.fromCharCode(64 + leftRange.start);
+      const leftEnd = String.fromCharCode(64 + leftRange.end);
+      const rightStart = String.fromCharCode(64 + rightRange.start);
+      const rightEnd = String.fromCharCode(64 + rightRange.end);
+      
+      // Row 1 headers
+      sheet.getCell(`${leftStart}${row}`).value = 'SHIPPER / EXPORTER';
+      sheet.getCell(`${leftStart}${row}`).style = styles.sectionHeader();
+      sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+      
+      sheet.getCell(`${rightStart}${row}`).value = 'INVOICE DETAILS';
+      sheet.getCell(`${rightStart}${row}`).style = styles.sectionHeader();
+      sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+      sheet.getRow(row).height = 20;
+      row++;
+      
+      // Row 1 content
+      const shipperLines = shipperText.split('\n');
+      const invoiceLines = [
+        d.number || '',
+        d.countryOfExport || '',
+        d.countryOfDestination || '',
+        d.purposeOfExport || '',
+        d.date || '',
+      ];
+      const maxLines1 = Math.max(shipperLines.length, invoiceLines.length, 6);
+      
+      for (let i = 0; i < maxLines1; i++) {
+        const leftVal = shipperLines[i] || '';
+        const rightVal = invoiceLines[i] || '';
+        
+        sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+        sheet.getCell(`${leftStart}${row}`).value = leftVal;
+        sheet.getCell(`${leftStart}${row}`).style = styles.tableCell(false);
+        
+        sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+        sheet.getCell(`${rightStart}${row}`).value = rightVal;
+        sheet.getCell(`${rightStart}${row}`).style = styles.tableCell(false);
+        
+        sheet.getRow(row).height = 16;
+        row++;
+      }
+      
+      row++; // spacer
+      
+      // Row 2 headers
+      sheet.getCell(`${leftStart}${row}`).value = 'CONSIGNEE / BUYER';
+      sheet.getCell(`${leftStart}${row}`).style = styles.sectionHeader();
+      sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+      
+      sheet.getCell(`${rightStart}${row}`).value = 'IMPORT IF OTHER THAN CONSIGNEE';
+      sheet.getCell(`${rightStart}${row}`).style = styles.sectionHeader();
+      sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+      sheet.getRow(row).height = 20;
+      row++;
+      
+      // Row 2 content
+      const consigneeLines = consigneeText.split('\n');
+      const importLines = [
+        d.name || '',
+        d.country || '',
+        d.address || '',
+        d.taxId || '',
+        d.regId || '',
+        d.phone || '',
+      ];
+      const maxLines2 = Math.max(consigneeLines.length, importLines.length, 6);
+      
+      for (let i = 0; i < maxLines2; i++) {
+        const leftVal = consigneeLines[i] || '';
+        const rightVal = importLines[i] || '';
+        
+        sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+        sheet.getCell(`${leftStart}${row}`).value = leftVal;
+        sheet.getCell(`${leftStart}${row}`).style = styles.tableCell(false);
+        
+        sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+        sheet.getCell(`${rightStart}${row}`).value = rightVal;
+        sheet.getCell(`${rightStart}${row}`).style = styles.tableCell(false);
+        
+        sheet.getRow(row).height = 16;
+        row++;
+      }
+      
+    } else {
+      // 3-column layout for other document types (Packing List, BL, GD, etc.)
+      const colsPerParty = Math.floor(colCount / 3);
+      const partyRanges = [
+        { start: 1, end: colsPerParty },
+        { start: colsPerParty + 1, end: colsPerParty * 2 },
+        { start: colsPerParty * 2 + 1, end: colCount },
+      ];
+      
+      const partyHeaders = config.partyHeaders || ['SHIPPER / EXPORTER', 'CONSIGNEE / BUYER', 'NOTIFY PARTY'];
+      partyHeaders.forEach((header, i) => {
+        const range = partyRanges[i];
         const startLetter = String.fromCharCode(64 + range.start);
         const endLetter = String.fromCharCode(64 + range.end);
-        const val = lines[i] || '';
+        sheet.getCell(`${startLetter}${row}`).value = header;
+        sheet.getCell(`${startLetter}${row}`).style = styles.sectionHeader();
         sheet.mergeCells(`${startLetter}${row}:${endLetter}${row}`);
-        sheet.getCell(`${startLetter}${row}`).value = val;
-        sheet.getCell(`${startLetter}${row}`).style = styles.tableCell(false);
       });
       
-      sheet.getRow(row).height = 16;
+      sheet.getRow(row).height = 20;
       row++;
+      
+      const partyLines = [
+        shipperText.split('\n'),
+        consigneeText.split('\n'),
+        notifyText.split('\n'),
+      ];
+      const maxLines = Math.max(...partyLines.map(l => l.length), 6);
+      
+      for (let i = 0; i < maxLines; i++) {
+        partyLines.forEach((lines, partyIdx) => {
+          const range = partyRanges[partyIdx];
+          const startLetter = String.fromCharCode(64 + range.start);
+          const endLetter = String.fromCharCode(64 + range.end);
+          const val = lines[i] || '';
+          sheet.mergeCells(`${startLetter}${row}:${endLetter}${row}`);
+          sheet.getCell(`${startLetter}${row}`).value = val;
+          sheet.getCell(`${startLetter}${row}`).style = styles.tableCell(false);
+        });
+        
+        sheet.getRow(row).height = 16;
+        row++;
+      }
     }
     
     row++; // Empty row
