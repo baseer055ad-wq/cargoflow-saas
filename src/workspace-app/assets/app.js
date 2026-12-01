@@ -6,7 +6,7 @@ const KEY='cargoflow_pk_v1';
 const today=()=>new Date().toLocaleDateString('en-CA');
 const id=()=> (globalThis.crypto?.randomUUID?.()||('id'+Date.now()+Math.random().toString(36).slice(2)));
 const starter={company:{name:'Your Import & Export Company',address:'Karachi, Pakistan',email:'',phone:'',ntn:'',strn:'',currency:'USD'},parties:[],products:[],shipments:[],documents:[],rates:{},settings:{},counter:1};
-let db=load(),page='dashboard',editId=null,docType='commercial',lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}],sourceShipment='',partyMode='saved';
+let db=load(),page='dashboard',editId=null,docType='commercial',lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}],sourceShipment='',partyMode='saved',LINE_MEAS=false;
 
 // ===== API client =====
 const API = {
@@ -343,7 +343,7 @@ function documents(){return `${title('Documents','Create, save, duplicate and pr
 function tableDocs(arr){return `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Customer</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>`<tr><td><span class="chip blue">${esc(DOCS[d.type]?.title||d.type)}</span></td><td><b>${esc(d.number)}</b></td><td>${esc(d.date||'—')}</td><td>${esc(partyName(d.consignee)||d.manualConsignee||'—')}</td><td>${d.type==='commercial'||d.type==='proforma'?money((d.lines||[]).reduce((t,l)=>t+N(l.qty)*N(l.unitPrice),0),d.currency):'—'}</td><td>${button('Open','editDoc','outline sm',`data-id="${d.id}"`)} ${button('Print','printDoc','ghost sm',`data-id="${d.id}"`)} ${button('Copy','duplicateDoc','outline sm',`data-id="${d.id}"`)} ${button('Delete','deleteDoc','danger sm',`data-id="${d.id}"`)}</td></tr>`).join('')}</tbody></table></div>`}
 function partyName(pid){return db.parties.find(x=>x.id===pid)?.name||''}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
-function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0}];
+function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0}];LINE_MEAS=['packing','do','origin'].includes(type);
 
 // Helper for party dropdowns with auto-fill support
 function partySel(label, name, role, value) {
@@ -355,11 +355,14 @@ return `${title(editId?'Edit '+DOCS[type].title:'New '+DOCS[type].title,DOCS[typ
 <h4 class="page-subheading">Companies and contacts</h4><div class="form-grid three">${partySel('Shipper / exporter','shipper','shipper',v('shipper'))}${partySel('Consignee / buyer','consignee','consignee',v('consignee'))}${partySel('Notify party','notify','notify',v('notify'))}${area('Manual shipper details','manualShipper',v('manualShipper'))}${area('Manual consignee details','manualConsignee',v('manualConsignee'))}${area('Manual notify party details','manualNotify',v('manualNotify'))}</div><div class="split-note">Choose a saved party, or leave the selection blank and enter company name, address, phone and email in the manual box. Saved company details are printed automatically.</div>
 <h4 class="page-subheading">Shipping & reference information</h4><div class="form-grid three">${field('Vessel name','vessel',v('vessel'))}${field('Voyage','voyage',v('voyage'))}${field('Shipping line','shippingLine',v('shippingLine'))}${field('Port of loading','pol',v('pol'))}${field('Port of discharge','pod',v('pod'))}${field('Final place of delivery','delivery',v('delivery'))}${field('ETD','etd',v('etd'),'date')}${field('ETA','eta',v('eta'),'date')}${field('BL / booking number','blNo',v('blNo'))}${field('Container number(s)','container',v('container'))}${field('Seal number(s)','seal',v('seal'))}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Other'],v('containerType','20GP'))}${field('Gross weight KG','grossWeight',v('grossWeight'),'number','step="0.001"')}${field('Net weight KG','netWeight',v('netWeight'),'number','step="0.001"')}${field('Total packages','packages',v('packages'),'number')}</div>
 ${ish?`<h4 class="page-subheading">Invoice details</h4><div class="form-grid three">${field('Country of export','countryOfExport',v('countryOfExport'))}${field('Country of destination','countryOfDestination',v('countryOfDestination'))}${field('Purpose of export','purposeOfExport',v('purposeOfExport'))}${field('Import party name','name',v('name'))}${field('Import party country','country',v('country'))}${field('Import party address','address',v('address'))}${field('Import party tax ID','taxId',v('taxId'))}${field('Import party reg #','regId',v('regId'))}${field('Import party phone','phone',v('phone'))}</div>`:''}
-${type==='gd'?`<h4 class="page-subheading">Pakistan GD reference fields (editable worksheet)</h4><div class="form-grid three">${field('GD / declaration reference','gdRef',v('gdRef'))}${field('Collectorate / customs station','collectorate',v('collectorate'))}${field('Customs agent / license','agent',v('agent'))}${field('Importer / exporter NTN','ntn',v('ntn'))}${field('STRN / sales tax','strn',v('strn'))}${field('IGM / EGM number','igm',v('igm'))}${field('Country of origin','originCountry',v('originCountry'))}${field('Assessable value PKR','assessable',v('assessable'),'number','step="0.01"')}${field('Duty / taxes PKR','duty',v('duty'),'number','step="0.01"')}</div><div class="hint warning" style="margin-top:15px">This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.</div>`:''}
+${type==='gd'?`<h4 class="page-subheading">Pakistan GD reference fields (editable worksheet)</h4><div class="form-grid three">${sel('Declaration type','gdKind',[['export','Export GD (Form E)'],['import','Import GD (Form I)']],v('gdKind','export'))}${field('GD / declaration reference','gdRef',v('gdRef'))}${field('Collectorate / customs station','collectorate',v('collectorate'))}${field('Customs agent / license','agent',v('agent'))}${field('Importer / exporter NTN','ntn',v('ntn'))}${field('STRN / sales tax','strn',v('strn'))}${field('IGM / EGM number','igm',v('igm'))}${field('Country of origin','originCountry',v('originCountry'))}${field('Assessable value PKR','assessable',v('assessable'),'number','step="0.01"')}${field('Duty / taxes PKR','duty',v('duty'),'number','step="0.01"')}</div><div class="hint warning" style="margin-top:15px">This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.</div>`:''}
+${type==='bl'?`<h4 class="page-subheading">Bill of lading preparation details</h4><div class="form-grid three">${field('Place of issue','placeOfIssue',v('placeOfIssue'))}${sel('Freight terms','freightTerms',['Prepaid','Collect','As arranged'],v('freightTerms','As arranged'))}${sel('Number of originals','originals',['3','1','2','4','E-B/L (no paper originals)'],v('originals','3'))}</div>`:''}
+${type==='origin'?`<h4 class="page-subheading">Origin certification details</h4><div class="form-grid three">${sel('Origin criterion','originCriterion',[['W','W - Wholly obtained in exporting country'],['P','P - Processed / produced in exporting country'],['X','X - Mixed origin (see remarks)']],v('originCriterion','P'))}${field('Certificate / application number','certificateNo',v('certificateNo'))}${field('Issuing chamber','chamber',v('chamber'))}</div>`:''}
 ${type==='do'?`<h4 class="page-subheading">Cargo delivery</h4><div class="form-grid three">${field('DO number','doNumber',v('doNumber'))}${field('Release / valid until','validUntil',v('validUntil'),'date')}${field('Delivery agent / terminal','terminal',v('terminal'))}</div>`:''}
-${hasItems?`<h4 class="page-subheading">Goods / line items</h4><div class="hint">Select a saved product from the list, or type a new description. Use “Save product” in the Product library for future drop-down selection.</div><div class="table-wrap"><table class="lines-table"><thead><tr><th style="min-width:180px">Saved product / description</th><th>HS / PCT</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Gross KG</th><th>Packages</th><th></th></tr></thead><tbody id="lineRows">${currItems.map((l,i)=>lineRow(l,i)).join('')}</tbody></table></div><div class="form-actions" style="margin-top:7px">${button('＋ Add line','addLine','ghost')}</div><div class="totalbox" id="invoiceTotals"></div>`:''}
+${hasItems?`<h4 class="page-subheading">Goods / line items</h4><div class="hint">Select a saved product from the list, or type a new description. Use “Save product” in the Product library for future drop-down selection.</div><div class="table-wrap"><table class="lines-table"><thead><tr><th style="min-width:180px">Saved product / description</th><th>HS / PCT</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Gross KG</th><th>Packages</th>${LINE_MEAS?'<th>Measurement (m³)</th>':''}<th></th></tr></thead><tbody id="lineRows">${currItems.map((l,i)=>lineRow(l,i)).join('')}</tbody></table></div><div class="form-actions" style="margin-top:7px">${button('＋ Add line','addLine','ghost')}</div><div class="totalbox" id="invoiceTotals"></div>`:''}
+<h4 class="page-subheading">Signatory</h4><div class="form-grid three">${field('Signatory name','signatoryName',v('signatoryName'))}${field('Designation / title','signatoryTitle',v('signatoryTitle'))}${field('Signing place & date','signatoryDate',v('signatoryDate',today()))}</div>
 <h4 class="page-subheading">Terms and remarks</h4><div class="form-grid">${field('Payment terms','payment',v('payment','As agreed'))}${field('Country of origin','country',v('country','Pakistan'))}${area('Terms, instructions or remarks','remarks',v('remarks'),'span2')}</div><div class="form-actions">${button('Save document','saveDoc','primary')}${button('Save & Print','savePrintDoc','dark')}${button('Save PDF','savePdfDoc','outline')}${button('Save Excel','saveExcelDoc','outline')}${button('Cancel','goDocs','outline')}</div></form>`}
-function lineRow(l,i){return `<tr data-row="${i}"><td><select class="productPick" aria-label="Pick saved product"><option value="">Choose saved product…</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.description.slice(0,72))}</option>`).join('')}</select><input data-line="description" aria-label="Description" placeholder="Or type goods description" value="${esc(l.description)}" style="margin-top:5px"></td><td><input data-line="hs" value="${esc(l.hs)}" aria-label="HS / PCT code"></td><td><input data-line="qty" type="number" min="0" step="0.001" value="${esc(l.qty)}" aria-label="Quantity"></td><td><input data-line="unit" value="${esc(l.unit||'PCS')}" aria-label="Unit"></td><td><input data-line="unitPrice" type="number" min="0" step="0.0001" value="${esc(l.unitPrice)}" aria-label="Unit price"></td><td><input data-line="weight" type="number" min="0" step="0.001" value="${esc(l.weight||0)}" aria-label="Gross kg"></td><td><input data-line="packages" type="number" min="0" value="${esc(l.packages||0)}" aria-label="Packages"></td><td><button type="button" data-act="removeLine" data-idx="${i}" aria-label="Remove line">×</button></td></tr>`}
+function lineRow(l,i){return `<tr data-row="${i}"><td><select class="productPick" aria-label="Pick saved product"><option value="">Choose saved product…</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.description.slice(0,72))}</option>`).join('')}</select><input data-line="description" aria-label="Description" placeholder="Or type goods description" value="${esc(l.description)}" style="margin-top:5px"></td><td><input data-line="hs" value="${esc(l.hs)}" aria-label="HS / PCT code"></td><td><input data-line="qty" type="number" min="0" step="0.001" value="${esc(l.qty)}" aria-label="Quantity"></td><td><input data-line="unit" value="${esc(l.unit||'PCS')}" aria-label="Unit"></td><td><input data-line="unitPrice" type="number" min="0" step="0.0001" value="${esc(l.unitPrice)}" aria-label="Unit price"></td><td><input data-line="weight" type="number" min="0" step="0.001" value="${esc(l.weight||0)}" aria-label="Gross kg"></td><td><input data-line="packages" type="number" min="0" value="${esc(l.packages||0)}" aria-label="Packages"></td>${LINE_MEAS?`<td><input data-line="measurement" value="${esc(l.measurement||'')}" placeholder="e.g. 1.20 × 1.05 × 0.80 m" aria-label="Measurement"></td>`:''}<td><button type="button" data-act="removeLine" data-idx="${i}" aria-label="Remove line">×</button></td></tr>`}
 function readLines(){return [...document.querySelectorAll('#lineRows tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-line]')].map(f=>[f.dataset.line,f.value])))}
 function recalcLines(){let target=$('#invoiceTotals');if(!target)return;let ls=readLines();let currency=$('#docForm [name=currency]')?.value||'USD';let total=ls.reduce((a,l)=>a+N(l.qty)*N(l.unitPrice),0),qty=ls.reduce((a,l)=>a+N(l.qty),0),weight=ls.reduce((a,l)=>a+N(l.weight),0);target.innerHTML=`<div class="totalrow"><span>Total quantity</span><b>${qty.toLocaleString()}</b></div><div class="totalrow"><span>Gross weight (line totals)</span><b>${weight.toLocaleString()} kg</b></div><div class="totalrow big"><span>Total value</span><span>${money(total,currency)}</span></div>`}
 function preview(){let d=db.documents.find(x=>x.id===editId);return `${title('Document preview','Check before printing or exporting.',button('← Documents','goDocs','outline'))}${d?card(DOCS[d.type]?.title||'Document',`${button('Print / Save PDF','printDoc','primary',`data-id="${d.id}"`)} ${button('Save as PDF','pdfDoc','dark',`data-id="${d.id}"`)} ${button('Save as Excel (.xlsx)','excelDoc','outline',`data-id="${d.id}"`)} ${button('Word-compatible .doc','wordDoc','outline',`data-id="${d.id}"`)} ${button('Edit','editDoc','outline',`data-id="${d.id}"`)}<div class="hint" style="margin-top:12px">Save as PDF creates a programmatic PDF. Save as Excel downloads an editable .xlsx spreadsheet. Print → Save as PDF uses your browser's print dialog. The Word-compatible .doc is an editable HTML-based document, not a native .docx.</div><div style="margin-top:20px;border:1px solid #e3e8ec;padding:15px;background:white">${docMarkup(d)}</div>`):empty('Document not found')}`}
@@ -1273,6 +1276,89 @@ async function exportExcelPro(d) {
     }
     
     row++; // Empty row
+    
+    // ========================================================================
+    // DOCUMENT-TYPE SPECIAL SECTIONS
+    // ========================================================================
+    
+    const typeSection = (title, rows) => {
+      if (!rows.length) return;
+      sheet.mergeCells(getFullRange(row));
+      sheet.getCell(`A${row}`).value = title;
+      sheet.getCell(`A${row}`).style = styles.sectionHeader();
+      row++;
+      rows.forEach(([label, value]) => {
+        if (value === undefined || value === null || String(value) === '') return;
+        sheet.mergeCells(`A${row}:${labelEndLetter}${row}`);
+        sheet.getCell(`A${row}`).value = label;
+        sheet.getCell(`A${row}`).style = styles.label();
+        sheet.mergeCells(`${valueStartLetter}${row}:${lastColLetter}${row}`);
+        sheet.getCell(`${valueStartLetter}${row}`).value = String(value);
+        sheet.getCell(`${valueStartLetter}${row}`).style = styles.value();
+        row++;
+      });
+      row++;
+    };
+    
+    if (d.type === 'packing') {
+      const tQty = lines.reduce((s, l) => s + N(l.qty), 0);
+      const tWt = lines.reduce((s, l) => s + N(l.weight), 0);
+      const tPk = lines.reduce((s, l) => s + N(l.packages), 0);
+      typeSection('Packing Summary', [
+        ['Total packages', tPk.toLocaleString('en-US')],
+        ['Total quantity', tQty.toLocaleString('en-US')],
+        ['Total gross weight (KG)', tWt.toLocaleString('en-US', { maximumFractionDigits: 3 })],
+        ['Container / seal', [d.container, d.seal].filter(Boolean).join(' / ')],
+      ]);
+    }
+    if (d.type === 'bl') {
+      typeSection('Bill of Lading Details', [
+        ['Freight terms', d.freightTerms],
+        ['Number of originals', d.originals],
+        ['Place of issue', d.placeOfIssue],
+        ['Incoterm', d.incoterm],
+        ['Total value (informational)', config.showAmountColumn !== false ? money(lines.reduce((s, l) => s + N(l.qty) * N(l.unitPrice), 0), d.currency) : ''],
+      ]);
+    }
+    if (d.type === 'do') {
+      typeSection('Delivery Order Details', [
+        ['DO number', d.doNumber],
+        ['Release / valid until', d.validUntil],
+        ['Delivery agent / terminal', d.terminal],
+        ['Received by (name / signature / date)', ''],
+      ]);
+    }
+    if (d.type === 'gd') {
+      typeSection('Goods Declaration Worksheet', [
+        ['Declaration type', d.gdKind === 'import' ? 'Import GD (Form I)' : 'Export GD (Form E)'],
+        ['GD reference', d.gdRef],
+        ['Collectorate', d.collectorate],
+        ['Customs agent / license', d.agent],
+        ['NTN', d.ntn],
+        ['STRN', d.strn],
+        ['IGM / EGM', d.igm],
+        ['Country of origin', d.originCountry],
+        ['Assessable value (PKR)', d.assessable],
+        ['Duty / taxes (PKR)', d.duty],
+        ['Notice', 'Preliminary worksheet only - not a submitted or official WeBOC/PSW Goods Declaration.'],
+      ]);
+    }
+    if (d.type === 'booking') {
+      typeSection('Booking Instructions', [
+        ['Vessel / voyage', [d.vessel, d.voyage].filter(Boolean).join(' / ')],
+        ['Container / type', [d.container, d.containerType].filter(Boolean).join(' / ')],
+        ['Seal', d.seal],
+        ['Special instructions', d.remarks || ''],
+      ]);
+    }
+    if (d.type === 'origin') {
+      typeSection('Certification of Origin', [
+        ['Origin criterion', d.originCriterion ? d.originCriterion.charAt(0) + ' - ' + (d.originCriterion === 'W' ? 'Wholly obtained in exporting country' : d.originCriterion === 'P' ? 'Processed / produced in exporting country' : 'Mixed origin') : ''],
+        ['Certificate / application number', d.certificateNo],
+        ['Issuing chamber', d.chamber],
+        ['Declaration', 'We declare that the goods described originate in the country stated and that the details are true and correct.'],
+      ]);
+    }
     
     // ========================================================================
     // TERMS & REMARKS
