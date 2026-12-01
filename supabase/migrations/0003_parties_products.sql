@@ -20,6 +20,16 @@
 --     admin client.
 --   * Read-only with respect to existing data: nothing outside the two new
 --     tables is dropped, altered, or modified.
+--   * The entire script is wrapped in a single transaction: any statement
+--     failure rolls back all changes, leaving the database exactly as it was.
+--     Re-running the script after a successful apply is safe (idempotent).
+
+-- ---------------------------------------------------------------------------
+-- Transaction start (atomic: all statements below commit together or not at
+-- all)
+-- ---------------------------------------------------------------------------
+
+begin;
 
 -- ---------------------------------------------------------------------------
 -- Parties
@@ -322,3 +332,9 @@ $$;
 
 revoke all on function public.touch_product(uuid) from public, anon, authenticated;
 grant execute on function public.touch_product(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Transaction end
+-- ---------------------------------------------------------------------------
+
+commit;
