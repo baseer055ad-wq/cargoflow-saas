@@ -9,9 +9,11 @@
 --     privileges and inherit the same RLS policies as direct table access.
 --   * Execute on the RPCs is granted to `authenticated` only (revoked from
 --     PUBLIC and anon), so unauthenticated callers cannot invoke them.
---   * RLS on parties/products requires row ownership AND an active
---     subscription (or admin/owner role), so an unpaid user cannot read or
---     write even their own rows by calling the Data API directly.
+--   * RLS on parties/products:
+--     - SELECT allows row owners (`auth.uid() = user_id`) to read their own data,
+--       ensuring expired customers can still securely retrieve previously saved info.
+--     - INSERT, UPDATE, DELETE require row ownership AND an active subscription
+--       (or admin/owner role), preventing unpaid/expired users from modifying data.
 --   * This project does not automatically expose new tables to the Data API,
 --     so table privileges are granted explicitly: the four DML verbs to
 --     `authenticated`, full access to `service_role` for the server-side
@@ -76,7 +78,7 @@ create index if not exists products_user_idx on public.products (user_id, descri
 create index if not exists products_user_favorite_idx on public.products (user_id, is_favorite desc, last_used_at desc nulls last);
 
 -- ---------------------------------------------------------------------------
--- Subscription helper used by RLS policies.
+-- Subscription helper used by RLS mutation policies.
 -- Mirrors the app's getActiveSubscription(): one row per user with
 -- status = 'active' and expires_at in the future.
 -- SECURITY DEFINER is required because policies may be evaluated for callers
@@ -103,17 +105,16 @@ revoke all on function public.has_active_subscription() from public, anon;
 grant execute on function public.has_active_subscription() to authenticated;
 
 -- ---------------------------------------------------------------------------
--- Row Level Security: owner AND (admin OR active subscriber)
+-- Row Level Security:
+--   * SELECT: owner can read their own records (permits expired customers to retrieve saved data).
+--   * INSERT/UPDATE/DELETE: owner AND (admin OR active subscriber).
 -- ---------------------------------------------------------------------------
 
 alter table public.parties enable row level security;
 
 drop policy if exists "parties_select_own" on public.parties;
 create policy "parties_select_own" on public.parties
-  for select using (
-    auth.uid() = user_id
-    and (public.is_admin() or public.has_active_subscription())
-  );
+  for select using (auth.uid() = user_id);
 
 drop policy if exists "parties_insert_own" on public.parties;
 create policy "parties_insert_own" on public.parties
@@ -145,10 +146,7 @@ alter table public.products enable row level security;
 
 drop policy if exists "products_select_own" on public.products;
 create policy "products_select_own" on public.products
-  for select using (
-    auth.uid() = user_id
-    and (public.is_admin() or public.has_active_subscription())
-  );
+  for select using (auth.uid() = user_id);
 
 drop policy if exists "products_insert_own" on public.products;
 create policy "products_insert_own" on public.products
