@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://cargoflowpk.xyz";
+const SITE_URL = "https://cargoflowpk.xyz";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
