@@ -1346,6 +1346,432 @@ async function exportExcel(d) {
   }
 }
 
+// ===== Per-document PDF engine (dedicated layouts per document type) =====
+function pdfMakeKit(pdf,page,font,fontBold,rgb,pw,ph,margin){
+  const INK=rgb(0.05,0.08,0.12),MUTE=rgb(0.40,0.45,0.50),GRID=rgb(0.58,0.63,0.68),LIGHT=rgb(0.94,0.96,0.97),HEADFILL=rgb(0.90,0.93,0.95),WHITE=rgb(1,1,1);
+  const S=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2192/g,'->').replace(/\u00A0/g,' ').replace(/[^\x00-\xFF]/g,'');
+  const st={page,pn:1,y:ph-margin};
+  const k={
+    rgb,S,INK,MUTE,GRID,LIGHT,HEADFILL,WHITE,font,fontBold,st_code:'CF',
+    get page(){return st.page},get y(){return st.y},set y(v){st.y=v},get pn(){return st.pn},get margin(){return margin},get pw(){return pw},get ph(){return ph},
+    hex(h){const n=parseInt(h,16);return rgb(((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255)},
+    fw(t,sz,b){return (b?fontBold:font).widthOfTextAtSize(S(t),sz)},
+    space(n){st.y-=n},
+    abs(t,x,y,{size=8.5,bold=false,color=INK,align='left'}={}){let px=x;const w=(bold?fontBold:font).widthOfTextAtSize(S(t),size);if(align==='center')px=x-w/2;else if(align==='right')px=x-w;st.page.drawText(S(t),{x:px,y,size,font:bold?fontBold:font,color});return y-size},
+    at(t,x,{size=8.5,bold=false,color=INK,align='left'}={}){st.y=this.abs(t,x,st.y,{size,bold,color,align});return st.y},
+    fit(t,maxW,size=8,bold=false){t=S(t);const f=bold?fontBold:font;if(f.widthOfTextAtSize(t,size)<=maxW)return t;for(let i=t.length;i>0;i--){const c=t.slice(0,i)+'..';if(f.widthOfTextAtSize(c,size)<=maxW)return c}return '..'},
+    wrap(t,maxW,size=8,bold=false){t=S(t);const f=bold?fontBold:font;const out=[];for(const raw of String(t).split('\n')){let line='';for(const w of raw.split(/\s+/)){const test=line?line+' '+w:w;if(f.widthOfTextAtSize(test,size)<=maxW)line=test;else{if(line)out.push(line);line=w}}if(line)out.push(line)}return out.length?out:['']},
+    box(x,y,w,h,{fill,line=GRID,lw=0.75}={}){st.page.drawRectangle({x,y,width:w,height:h,color:fill,borderColor:line,borderWidth:lw})},
+    hline(x1,x2,y,{color=INK,lw=1}={}){st.page.drawLine({start:{x:x1,y},end:{x:x2,y},thickness:lw,color})},
+    newPage(){this.pageFooter();st.page=pdf.addPage([pw,ph]);st.pn++;st.y=ph-margin},
+    ensure(h){if(st.y-h<margin+26)this.newPage()},
+    pageFooter(){const fy=margin-4;this.abs((this.st_code||'CF')+' · CargoFlow workspace document',margin,fy,{size:6.5,color:MUTE});this.abs('Preparation record only - not a certified original.',pw/2,fy,{size:6.5,color:MUTE,align:'center'});this.abs('Page '+st.pn,pw-margin,fy,{size:6.5,color:MUTE,align:'right'})},
+    finish(){this.pageFooter()},
+    head({title,subtitle,d,co,accentRgb}){
+      const contentW=pw-2*margin
+      let x=margin,y=st.y
+      this.abs(this.fit(co.name,contentW*0.58,13,true),x,y,{size:13,bold:true});y-=15
+      const coLines=[co.address,co.phone&&co.email?co.phone+' · '+co.email:(co.phone||co.email||''),co.ntn?'NTN: '+co.ntn:'',co.strn?'STRN: '+co.strn:''].filter(Boolean)
+      for(const l of coLines.slice(0,4)){this.abs(this.fit(l,contentW*0.58,7.5),x,y,{size:7.5,color:MUTE});y-=9.5}
+      let rx=margin+contentW,ry=st.y
+      this.abs(title,rx,ry,{size:15,bold:true,color:accentRgb,align:'right'});ry-=13
+      if(subtitle){this.abs(this.fit(subtitle,contentW*0.5,7.5),rx,ry,{size:7.5,color:MUTE,align:'right'});ry-=9.5}
+      const meta=[['No. ',d.number],['Date ',d.date||today()],['Currency ',d.currency||'USD']].filter(m=>m[1])
+      for(const [lbl,val] of meta){this.abs(lbl+val,rx,ry,{size:8,bold:true,align:'right'});ry-=10}
+      st.y=Math.min(y,ry)-4
+      this.hline(margin,margin+contentW,st.y,{color:accentRgb,lw:2.2});st.y-=16
+      return st.y
+    },
+    partyBox(x,y,w,title,lines,accentRgb,{minH=64,size=8}={}){
+      const titleH=13,innerW=w-10
+      const wrapped=[];for(const l of (lines&&lines.length?lines:['—']))wrapped.push(...this.wrap(l,innerW,size))
+      const h=Math.max(minH,titleH+4+wrapped.length*(size+3)+8)
+      this.box(x,y-h,w,h)
+      this.box(x,y-13,w,13,{fill:accentRgb,line:accentRgb})
+      this.abs(this.fit(title,w-8,7.5,true),x+5,y-9.5,{size:7.5,bold:true,color:WHITE})
+      let ty=y-13-11
+      for(const l of wrapped){this.abs(l,x+5,ty,{size});ty-=size+3}
+      return h
+    },
+    kvTable(x,y,w,pairs,{labelW=120,size=8,rowH=14,title=null}={}){
+      const rows=pairs.filter(p=>p[1]!==undefined&&p[1]!==null&&String(p[1]).length)
+      if(!rows.length)return y
+      if(title){this.box(x,y-rowH,w,rowH,{fill:LIGHT});this.abs(this.fit(title,w-8,8,true),x+5,y-rowH+4,{size:8,bold:true});y-=rowH}
+      for(const [lbl,val] of rows){
+        if(y-rowH<margin+26)this.newPage()
+        const wrapped=this.wrap(val,w-labelW-10,size)
+        const hh=Math.max(rowH,wrapped.length*(size+3)+7)
+        this.box(x,y-hh,labelW,hh);this.box(x+labelW,y-hh,w-labelW,hh)
+        this.abs(this.fit(lbl,labelW-8,size,true),x+4,y-hh+4,{size,bold:true})
+        let vy=y-hh+4
+        for(const wl of wrapped){this.abs(wl,x+labelW+5,vy,{size});vy-=size+3}
+        y-=hh
+      }
+      return y
+    },
+    table(x,widths,header,rows,{size=7.5,rowH=14,aligns=[],wrapCols=[],headerFill=null,title=null}={}){
+      const contentW=widths.reduce((a,b)=>a+b,0)
+      let firstPage=true
+      const drawHead=()=>{
+        if(title&&firstPage){this.box(x,st.y-rowH,contentW,rowH,{fill:LIGHT});this.abs(this.fit(title,contentW-8,8,true),x+5,st.y-rowH+4,{size:8,bold:true});st.y-=rowH}
+        let cx=x
+        header.forEach((h,i)=>{this.box(cx,st.y-rowH,widths[i],rowH,{fill:headerFill||HEADFILL});this.abs(this.fit(h,widths[i]-4,size,true),cx+3,st.y-rowH+4.5,{size,bold:true});cx+=widths[i]})
+        st.y-=rowH
+      }
+      drawHead()
+      rows.forEach(r=>{
+        const cells=r.map((c,i)=>{
+          const txt=String(c??'')
+          return wrapCols.includes(i)?this.wrap(txt,widths[i]-6,size):[this.fit(txt,widths[i]-6,size)]
+        })
+        const maxLines=Math.max(...cells.map(c=>c.length))
+        const hh=Math.max(rowH,maxLines*(size+2.6)+6)
+        if(st.y-hh<margin+26){this.newPage();firstPage=false;drawHead()}
+        let cx=x
+        cells.forEach((lines,i)=>{
+          this.box(cx,st.y-hh,widths[i],hh)
+          const a=aligns[i]||'left'
+          let ty=st.y-hh+4.5
+          for(const wl of lines){
+            let px=cx+3
+            if(a==='center')px=cx+(widths[i]-this.fw(wl,size))/2
+            else if(a==='right')px=cx+widths[i]-3-this.fw(wl,size)
+            this.abs(wl,px,ty,{size});ty+=size+2.6
+          }
+          cx+=widths[i]
+        })
+        st.y-=hh
+      })
+      return st.y
+    },
+    tableTotal(labelW,label,value,{size=8,accentRgb=null}={}){
+      const contentW=pw-2*margin,hh=16
+      if(st.y-hh<margin+26)this.newPage()
+      this.box(margin,st.y-hh,labelW,hh,{fill:LIGHT})
+      this.abs(label,margin+6,st.y-hh+5,{size,bold:true})
+      this.box(margin+labelW,st.y-hh,contentW-labelW,hh,{fill:accentRgb||LIGHT})
+      this.abs(String(value),margin+contentW-6,st.y-hh+5,{size,bold:true,align:'right',color:accentRgb?WHITE:INK})
+      st.y-=hh
+      return st.y
+    },
+    signatures(cols,{lineGap=26,size=8}={}){
+      const contentW=pw-2*margin
+      const colW=contentW/cols.length
+      const rows=Math.max(...cols.map(c=>c.fields.length))
+      const hh=rows*lineGap+22
+      if(st.y-hh<margin+26)this.newPage()
+      const y0=st.y
+      cols.forEach((c,ci)=>{
+        const x=margin+ci*colW
+        this.abs(c.caption,x,y0-10,{size,bold:true})
+        let ty=y0-10-lineGap
+        for(const f of c.fields){if(String(f??'').length)this.abs(this.fit(f,colW-24,7.5),x,ty,{size:7.5,color:MUTE});ty-=lineGap}
+        this.hline(x+4,x+colW-24,ty+10,{color:INK,lw:0.8})
+      })
+      st.y=y0-hh
+      return st.y
+    },
+    noteBox(text,{title=null,size=8}={}){
+      const contentW=pw-2*margin
+      const lines=this.wrap(text,contentW-16,size)
+      const hh=lines.length*(size+3)+14+(title?13:0)
+      if(st.y-hh<margin+26)this.newPage()
+      this.box(margin,st.y-hh,contentW,hh)
+      let ty=st.y-hh+8
+      if(title){this.abs(title,margin+8,ty,{size,bold:true});ty-=13}
+      for(const l of lines){this.abs(l,margin+8,ty,{size});ty-=size+3}
+      st.y-=hh+6
+      return st.y
+    }
+  }
+  return k
+}
+
+// ===== Dedicated PDF renderers per document type =====
+function partyLinesOf(d,role){
+  let p=db.parties.find(x=>x.id===d[role]);
+  if(p){
+    let ls=[p.name,p.address,p.city?[p.city,p.country].filter(Boolean).join(', '):(p.country||'')].filter(Boolean);
+    let ct=[p.phone||p.contact_person,p.email].filter(Boolean).join(' · ');
+    if(ct)ls.push(ct);
+    if(p.tax_registration)ls.push('Tax ID: '+p.tax_registration);
+    return ls.filter(Boolean)
+  }
+  let key='manual'+role.charAt(0).toUpperCase()+role.slice(1);
+  return (d[key]||'').split('\n').map(s=>s.trim()).filter(Boolean)
+}
+function fieldRows(rows){return rows.map(r=>r[0]+':  '+(r[1]||'—'))}
+function invFieldRows(d){return [['Invoice number',d.number],['Invoice date',d.date||today()],['Currency',d.currency||'USD'],['Country of export',d.countryOfExport],['Country of destination',d.countryOfDestination],['Purpose of export',d.purposeOfExport]]}
+function impFieldRows(d){return [['Name',d.name],['Country',d.country],['Address',d.address],['Tax ID',d.taxId],['Reg #',d.regId],['Phone',d.phone]]}
+function shipFieldRows(d){
+  return [['Vessel / voyage',d.vessel||d.voyage?[d.vessel,d.voyage].filter(Boolean).join(' / '):'—'],
+    ['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],
+    ['Place of delivery',d.delivery],['ETD / ETA',[d.etd,d.eta].filter(Boolean).join(' / ')],
+    ['BL / booking',d.blNo],['Container / type',[d.container,d.containerType].filter(Boolean).join(' / ')],
+    ['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',[d.grossWeight,d.netWeight].filter(Boolean).join(' / ')]]
+}
+const COL9=[24,178,60,40,40,50,42,40,49]   // sum=523
+const COL8=[24,190,64,42,42,52,45,64]      // sum=523
+
+// ---- Commercial / Proforma Invoice (inv24.com 2×2 grid) ----
+function renderInvoice(pdf,k,d,co){
+  const A=k.hex('117DD2'), W=k.pw-2*k.margin, gap=14, colW=(W-gap)/2
+  k.head({title:(d.type==='proforma'?'PROFORMA INVOICE':'COMMERCIAL INVOICE'),subtitle:d.type==='proforma'?'Quotation / pre-shipment document':'Final goods invoice',d,co,accentRgb:A})
+  k.st_code=d.type==='proforma'?'PI':'CI'
+
+  // Row 1: Shipper | Invoice Details
+  let y=k.y
+  const hShip=k.partyBox(k.margin,y,colW,'SHIPPER / EXPORTER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  const hInv=k.partyBox(k.margin+colW+gap,y,colW,'INVOICE DETAILS',fieldRows(invFieldRows(d)),A)
+  k.y=y-Math.max(hShip,hInv)-10
+
+  // Row 2: Consignee | Import Party
+  y=k.y
+  const hCon=k.partyBox(k.margin,y,colW,'CONSIGNEE / BUYER',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  const hImp=k.partyBox(k.margin+colW+gap,y,colW,'IMPORT IF OTHER THAN CONSIGNEE',fieldRows(impFieldRows(d)),A)
+  k.y=y-Math.max(hCon,hImp)-10
+
+  // Shipment reference table
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+
+  // Items table
+  if((d.lines||[]).length){
+    k.table(k.margin,COL9,['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  // Totals block (right aligned, stacked)
+  const lineTotal=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
+  const totW=220
+  const totX=k.margin+W-totW
+  const drawTot=(lbl,val,last)=>{k.box(totX,k.y-14,totW,14,{fill:last?A:k.LIGHT});k.abs(lbl,totX+6,k.y-9,{size:8,bold:true});k.abs(val,totX+totW-6,k.y-9,{size:8,bold:true,align:'right',color:last?k.WHITE:A});k.y-=14}
+  drawTot('Freight costs','0.00 '+d.currency);drawTot('Insurance costs','0.00 '+d.currency);drawTot('Additional costs','0.00 '+d.currency)
+  const totalStr=k.S(d.currency||'USD')+' '+N(lineTotal).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+  drawTot('TOTAL TO PAY',totalStr,true)
+  k.y-=8
+
+  // Declaration
+  k.noteBox('I hereby certify that this invoice shows the actual price of goods described, that no other invoice has been issued, and that all particulars are true and correct.',{title:'DECLARATION'})
+
+  // Signatures (two columns per inv24)
+  const sigName=d.signatoryName||partyLinesOf(d,'shipper')[0]||'[First Name & Last Name]'
+  const sigTitle=d.signatoryTitle||'[Position in the Company]'
+  const sigDate=d.signatoryDate||today()
+  k.signatures([{caption:'SHIPPER / EXPORTER',fields:[sigName,sigTitle,sigDate]}, {caption:'SHIPPER / EXPORTER',fields:[sigName,sigTitle,sigDate]}])
+
+  k.finish()
+}
+
+// ---- Packing List (per reference image 1) ----
+function renderPacking(pdf,k,d,co){
+  const A=k.hex('0F766E'), W=k.pw-2*k.margin
+  k.head({title:'PACKING LIST',subtitle:'Package and weight details',d,co,accentRgb:A})
+  k.st_code='PL'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'SHIPPER / EXPORTER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE / BUYER',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL8,['#','Description','HS code','Qty','Unit','Gross KG','Pkgs','Measurement'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,l.weight,l.packages,l.measurement||'']),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','center','center','center'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  // Totals row
+  const totalQty=(d.lines||[]).reduce((n,l)=>n+N(l.qty),0)
+  const totalWt=(d.lines||[]).reduce((n,l)=>n+N(l.weight),0)
+  const totalPkg=(d.lines||[]).reduce((n,l)=>n+N(l.packages),0)
+  const sumW=k.pw-2*k.margin
+  k.box(k.margin,k.y-14,sumW,14,{fill:k.LIGHT})
+  k.abs('Totals',k.margin+6,k.y-9,{size:8,bold:true})
+  k.abs(totalQty.toLocaleString(),k.margin+COL8[0]+COL8[1]+COL8[2]+6,k.y-9,{size:8,bold:true,align:'center'})
+  k.abs(totalWt.toLocaleString(),k.margin+COL8[0]+COL8[1]+COL8[2]+COL8[3]+COL8[4]+COL8[5]+6,k.y-9,{size:8,bold:true,align:'center'})
+  k.abs(totalPkg.toLocaleString(),k.margin+COL8[0]+COL8[1]+COL8[2]+COL8[3]+COL8[4]+COL8[5]+COL8[6]+6,k.y-9,{size:8,bold:true,align:'center'})
+  k.y-=14
+
+  k.noteBox(d.remarks||'—',{title:'Terms & Remarks'})
+  k.signatures([{caption:'SHIPPER / EXPORTER',fields:[d.signatoryName||partyLinesOf(d,'shipper')[0]||'',d.signatoryTitle||'',d.signatoryDate||today()]}, {caption:'CONSIGNEE / BUYER',fields:['','',today()]}])
+  k.finish()
+}
+
+// ---- Bill of Lading (preparation worksheet) ----
+function renderBL(pdf,k,d,co){
+  const A=k.hex('1E3A5F'), W=k.pw-2*k.margin
+  k.head({title:'BILL OF LADING',subtitle:'Preparation worksheet — not a carrier-issued BL',d,co,accentRgb:A})
+  k.st_code='BL'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'SHIPPER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL9,['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  const lineTotal=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
+  const totalStr=k.S(d.currency||'USD')+' '+N(lineTotal).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+  k.tableTotal(sumW-140,'Total value (informational)',totalStr,{accentRgb:A})
+  k.y-=10
+
+  k.noteBox(d.remarks||'—',{title:'Terms & Remarks'})
+  k.signatures([{caption:'SHIPPER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CARRIER',fields:['','',today()]}])
+  k.finish()
+}
+
+// ---- Delivery Order ----
+function renderDO(pdf,k,d,co){
+  const A=k.hex('9A3412'), W=k.pw-2*k.margin
+  k.head({title:'DELIVERY ORDER',subtitle:'Delivery instructions / preparation worksheet',d,co,accentRgb:A})
+  k.st_code='DO'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'SHIPPER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  k.table(k.margin,[120,W-120],['Field','Value'],[['DO number',d.doNumber],['Release until',d.validUntil],['Terminal / agent',d.terminal],['Vessel / voyage',d.vessel||d.voyage?[d.vessel,d.voyage].filter(Boolean).join(' / '):'—'],['Port of discharge',d.pod],['Place of delivery',d.delivery]].map(r=>[r[0],r[1]]),{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL8,['#','Description','HS code','Qty','Unit','Gross KG','Pkgs','Measurement'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,l.weight,l.packages,l.measurement||'']),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','center','center','center'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  k.noteBox(d.remarks||'—',{title:'Remarks'})
+  k.signatures([{caption:'AUTHORIZED SIGNATORY',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'TERMINAL RECEIPT',fields:['','',today()]}])
+  k.finish()
+}
+
+// ---- Goods Declaration (Pakistan) ----
+function renderGD(pdf,k,d,co){
+  const A=k.hex('166534'), W=k.pw-2*k.margin
+  k.head({title:'GOODS DECLARATION',subtitle:'Pakistan customs preparation worksheet',d,co,accentRgb:A})
+  k.st_code='GD'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'EXPORTER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'DECLARANT',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  const gdRows=[['GD reference',d.gdRef],['Collectorate',d.collectorate],['Agent / license',d.agent],['Importer NTN',d.ntn],['STRN',d.strn],['IGM / EGM',d.igm],['Country of origin',d.originCountry],['Assessable value PKR',d.assessable],['Duty / taxes PKR',d.duty]].filter(r=>r[1])
+  k.table(k.margin,[120,W-120],['Field','Value'],gdRows,{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL9,['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  k.noteBox('This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.',{title:'NOTICE'})
+  k.signatures([{caption:'DECLARANT',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CUSTOMS AGENT',fields:['','',today()]}])
+  k.finish()
+}
+
+// ---- Shipping Instructions ----
+function renderBooking(pdf,k,d,co){
+  const A=k.hex('3730A3'), W=k.pw-2*k.margin
+  k.head({title:'SHIPPING INSTRUCTIONS',subtitle:'Vessel booking details',d,co,accentRgb:A})
+  k.st_code='SI'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'SHIPPER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL9,['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  k.noteBox(d.remarks||'—',{title:'Special Instructions'})
+  k.signatures([{caption:'SHIPPER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'FORWARDER / BOOKING AGENT',fields:['','',today()]}])
+  k.finish()
+}
+
+// ---- Certificate of Origin Worksheet ----
+function renderOrigin(pdf,k,d,co){
+  const A=k.hex('7F1D1D'), W=k.pw-2*k.margin
+  k.head({title:'CERTIFICATE OF ORIGIN',subtitle:'Reference only — not an issued certificate',d,co,accentRgb:A})
+  k.st_code='CO'
+
+  const colW=(W-2*10)/3, gap=10, top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'EXPORTER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY PARTY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+
+  if((d.lines||[]).length){
+    k.table(k.margin,COL8,['#','Description','HS code','Qty','Unit','Gross KG','Pkgs','Measurement'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,l.weight,l.packages,l.measurement||'']),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','center','center','center'],wrapCols:[1]})
+  }
+  k.y-=6
+
+  k.noteBox('This worksheet is for reference only. An official Certificate of Origin must be obtained from the authorized chamber of commerce.',{title:'NOTICE'})
+  k.signatures([{caption:'EXPORTER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CHAMBER OF COMMERCE',fields:['','',today()]}])
+  k.finish()
+}
+
+// Generic fallback (should never be hit)
+function renderGeneric(pdf,k,d,co){
+  const A=k.hex('333333')
+  k.head({title:(DOCS[d.type]?.title||d.type).toUpperCase(),subtitle:DOCS[d.type]?.subtitle||'',d,co,accentRgb:A})
+  k.st_code=(DOCS[d.type]?.prefix||'DC')
+  // 3-party grid fallback
+  const W=k.pw-2*k.margin,colW=(W-2*10)/3,gap=10,top=k.y
+  let h1=k.partyBox(k.margin,top,colW,'SHIPPER',partyLinesOf(d,'shipper').length?partyLinesOf(d,'shipper'):[co.name+(co.address?' · '+co.address:'')],A)
+  let h2=k.partyBox(k.margin+colW+gap,top,colW,'CONSIGNEE',partyLinesOf(d,'consignee').length?partyLinesOf(d,'consignee'):['—'],A)
+  let h3=k.partyBox(k.margin+2*(colW+gap),top,colW,'NOTIFY',partyLinesOf(d,'notify').length?partyLinesOf(d,'notify'):['—'],A)
+  k.y=top-Math.max(h1,h2,h3)-8
+  k.table(k.margin,[120,W-120],['Field','Value'],shipFieldRows(d),{size:7.5,rowH:14})
+  k.y-=6
+  if((d.lines||[]).length){
+    k.table(k.margin,COL9,['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount'],
+      d.lines.map((l,i)=>[i+1,l.description,l.hs,l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]),
+      {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
+  }
+  k.noteBox(d.remarks||'—',{title:'Remarks'})
+  k.signatures([{caption:'AUTHORIZED',fields:['','',today()]}])
+  k.finish()
+}
+
+// Dispatcher
+const RENDERERS={commercial:renderInvoice,proforma:renderInvoice,packing:renderPacking,bl:renderBL,do:renderDO,gd:renderGD,booking:renderBooking,origin:renderOrigin}
+function renderPDF(d,pdf,k,co){return (RENDERERS[d.type]||renderGeneric)(pdf,k,d,co)}
+
 async function exportPDF(d){
   try{
     if(!globalThis.PDFLib){toast('PDF library not loaded');return}
@@ -1353,95 +1779,14 @@ async function exportPDF(d){
     const pdf=await PDFDocument.create()
     const font=await pdf.embedFont(StandardFonts.Helvetica)
     const fontBold=await pdf.embedFont(StandardFonts.HelveticaBold)
-    let page=pdf.addPage([595.28,841.89])
-    const {width,height}=page.getSize()
-    const margin=40
-    let y=height-margin
+    const page=pdf.addPage([595.28,841.89])
+    const k=pdfMakeKit(pdf,page,font,fontBold,rgb,595.28,841.89,36)
     const co=db.company
-    const type=DOCS[d.type]?.title||d.type
-    const sane=s=>String(s??'').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\u2192/g,'->').replace(/\u00A0/g,' ').replace(/[^\x00-\xFF]/g,'')
-    const drawText=(text,x,y,size=10,bold=false,color=rgb(0.12,0.19,0.27))=>{page.drawText(sane(text),{x,y,size,font:bold?fontBold:font,color})}
-    const fit=(text,maxW,size=7)=>{text=sane(text);if(font.widthOfTextAtSize(text,size)<=maxW)return text;for(let i=text.length;i>0;i--){const t=text.slice(0,i)+'…';if(font.widthOfTextAtSize(t,size)<=maxW)return t}return '…'}
-    const coTitle=co.name
-    const coTitleW=fontBold.widthOfTextAtSize(coTitle,14)
-    drawText(coTitle,(width-coTitleW)/2,y,14,true);y-=18
-    if(co.address) {
-        const coAddr=co.address
-        const coAddrW=font.widthOfTextAtSize(coAddr,9)
-        drawText(coAddr,(width-coAddrW)/2,y,9);y-=12
-    }
-    if(co.phone||co.email) drawText(`${co.phone||''} ${co.email||''}`.trim(),margin,y,9);y-=12
-    if(co.ntn) {drawText(`NTN: ${co.ntn}`,margin,y,9);y-=12}
-    y-=8
-    const tTitle=type.toUpperCase()
-    const tTitleW=fontBold.widthOfTextAtSize(tTitle,14)
-    drawText(tTitle,(width-tTitleW)/2,y,14,true,rgb(0.04,0.4,0.5));y-=18
-    drawText(`Ref: ${d.number||''}`,(width-tTitleW)/2,y,9);y-=12
-    drawText(`Date: ${d.date||''}`,(width-tTitleW)/2,y,9);y-=12
-    drawText(`Currency: ${d.currency||'USD'}`,(width-tTitleW)/2,y,9);y-=20
-    const drawParty=(label,val,x,y,width)=>{drawText(label,x,y,8,true,rgb(0.03,0.4,0.5));y-=11;val.split('\n').forEach(l=>{drawText(l,x,y,8,true);y-=10});return y}
-    let colW=(width-2*margin-20)/3
-    let yShip=drawParty('SHIPPER / EXPORTER',
-      db.parties.find(x=>x.id===d.shipper)?`${db.parties.find(x=>x.id===d.shipper).name}\n${db.parties.find(x=>x.id===d.shipper).address||''}\n${db.parties.find(x=>x.id===d.shipper).city||''} ${db.parties.find(x=>x.id===d.shipper).country||''}\n${db.parties.find(x=>x.id===d.shipper).phone||''}\n${db.parties.find(x=>x.id===d.shipper).email||''}\n${db.parties.find(x=>x.id===d.shipper).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.shipper).tax:''}`:d.manualShipper||'—',
-      margin,y,colW)
-    let yCon=drawParty('CONSIGNEE / BUYER',
-      db.parties.find(x=>x.id===d.consignee)?`${db.parties.find(x=>x.id===d.consignee).name}\n${db.parties.find(x=>x.id===d.consignee).address||''}\n${db.parties.find(x=>x.id===d.consignee).city||''} ${db.parties.find(x=>x.id===d.consignee).country||''}\n${db.parties.find(x=>x.id===d.consignee).phone||''}\n${db.parties.find(x=>x.id===d.consignee).email||''}\n${db.parties.find(x=>x.id===d.consignee).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.consignee).tax:''}`:d.manualConsignee||'—',
-      margin+colW+10,y,colW)
-    let yNot=drawParty('NOTIFY PARTY',
-      db.parties.find(x=>x.id===d.notify)?`${db.parties.find(x=>x.id===d.notify).name}\n${db.parties.find(x=>x.id===d.notify).address||''}\n${db.parties.find(x=>x.id===d.notify).city||''} ${db.parties.find(x=>x.id===d.notify).country||''}\n${db.parties.find(x=>x.id===d.notify).phone||''}\n${db.parties.find(x=>x.id===d.notify).email||''}\n${db.parties.find(x=>x.id===d.notify).tax?'Tax/NTN: '+db.parties.find(x=>x.id===d.notify).tax:''}`:d.manualNotify||'—',
-      margin+2*(colW+10),y,colW)
-    y=Math.min(yShip,yCon,yNot)-10
-    const refData=[['Shipment reference',d.reference],['Vessel / voyage',`${d.vessel||''} ${d.voyage||''}`.trim()],['Shipping line',d.shippingLine],['Port of loading',d.pol],['Port of discharge',d.pod],['Place of delivery',d.delivery],['ETD / ETA',`${d.etd||''} / ${d.eta||''}`.trim()],['BL / booking',d.blNo],['Container / type',`${d.container||''} ${d.containerType||''}`.trim()],['Seal no.',d.seal],['Packages',d.packages],['Gross / net weight KG',`${d.grossWeight||''} / ${d.netWeight||''}`.trim()],['Incoterm',d.incoterm],['Payment terms',d.payment],['Country of origin',d.country]].filter(x=>x[1])
-    const cellH=14
-    const col1W=120
-    const col2W=width-2*margin-col1W
-    refData.forEach(([label,val])=>{
-      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
-      page.drawRectangle({x:margin,y:y-cellH,width:col1W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
-      page.drawRectangle({x:margin+col1W,y:y-cellH,width:col2W,height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
-      drawText(label,margin+3,y-10,8,true)
-      drawText(String(val),margin+col1W+3,y-10,8,true)
-      y-=cellH
-    })
-    y-=8
-    if((d.lines||[]).length){
-      const colWidths=[25,180,60,45,35,60,45,45,60]
-      const colStarts=[margin]
-      for(let i=1;i<colWidths.length;i++)colStarts.push(colStarts[i-1]+colWidths[i-1])
-      const headers=['#','Description','HS code','Qty','Unit','Unit price','Gross KG','Pkgs','Amount']
-      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
-      headers.forEach((h,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,color:rgb(0.92,0.96,0.96),borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(h,colStarts[i]+2,y-10,7,true)})
-      y-=cellH
-      d.lines.forEach((l,idx)=>{
-        if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
-        const vals=[idx+1,fit(l.description,colWidths[1]-4),fit(l.hs,colWidths[2]-4),l.qty,l.unit,N(l.unitPrice).toFixed(2),l.weight,l.packages,(N(l.qty)*N(l.unitPrice)).toFixed(2)]
-        vals.forEach((v,i)=>{page.drawRectangle({x:colStarts[i],y:y-cellH,width:colWidths[i],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5});drawText(String(v),colStarts[i]+2,y-10,7,true)})
-        y-=cellH
-      })
-      const total=(d.lines||[]).reduce((n,l)=>n+N(l.qty)*N(l.unitPrice),0)
-      if(y<margin+cellH){page=pdf.addPage([595.28,841.89]);y=height-margin}
-      page.drawRectangle({x:colStarts[0],y:y-cellH,width:colWidths.slice(0,-1).reduce((a,b)=>a+b,0),height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
-      page.drawRectangle({x:colStarts[colWidths.length-1],y:y-cellH,width:colWidths[colWidths.length-1],height:cellH,borderColor:rgb(0.8,0.85,0.87),borderWidth:0.5})
-      drawText('Total',colStarts[0]+2,y-10,8,true)
-      drawText(total.toFixed(2),colStarts[colWidths.length-1]+2,y-10,8,true)
-      y-=cellH+12
-    }
-    if(d.remarks){
-      if(y<margin+30){page=pdf.addPage([595.28,841.89]);y=height-margin}
-      drawText('Terms & Remarks',margin,y,9,true);y-=12
-      const words=sane(d.remarks).split(' ')
-      let line=''
-      words.forEach(w=>{
-        const test=line+w+' '
-        if(font.widthOfTextAtSize(test,8)>width-2*margin){drawText(line,margin,y,8);y-=11;line=w+' '}else line=test
-      })
-      if(line)drawText(line,margin,y,8)
-      y-=12
-    }
+    renderPDF(d,pdf,k,co)
     const pdfBytes=await pdf.save()
     const filename=(d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.pdf'
     download(filename,new Blob([pdfBytes],{type:'application/pdf'}),'application/pdf')
-    toast('PDF exported')
+    toast('PDF exported (dedicated layout)')
   }catch(e){
     console.error(e)
     toast('PDF export failed: '+e.message)
