@@ -1,6 +1,6 @@
 # CargoFlow Export Verification Report
 
-Generated 2026-12-02 09:20 by `scripts/verify-exports.mjs`.
+Generated 2026-12-02 10:06 by `scripts/verify-exports.mjs`.
 
 **Result: 34/34 export flows passed** (0 failed).
 
@@ -11,10 +11,10 @@ cell value checked. Sample files are saved in `docs/samples/`.
 
 | Flow | Status | Details |
 |---|---|---|
-| PDF  commercial | PASS | `doc-commercial.pdf` · 5.3 KB · 1 page(s) · ✓ contains "COMMERCIAL INVOICE" · ✓ contains "MERIDIAN TRADING COMPANY" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "NORDSEE HANDELS GMBH" · ✓ contains "CI-2026-0007" · ✓ contains "7324.1000" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
+| PDF  commercial | PASS | `doc-commercial.pdf` · 5.7 KB · 2 page(s) · ✓ contains "COMMERCIAL INVOICE" · ✓ contains "MERIDIAN TRADING COMPANY" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "NORDSEE HANDELS GMBH" · ✓ contains "CI-2026-0007" · ✓ contains "7324.1000" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
 | XLSX commercial | PASS | `doc-commercial.xlsx` · 9.7 KB · ✓ contains "Commercial Invoice" · ✓ contains "Meridian Trading Company" · ✓ contains "CI-2026-0007" · ✓ contains "Nordsee Handels GmbH" |
 | WORD commercial | PASS | `doc-commercial.doc` · 9.0 KB · ✓ contains "COMMERCIAL INVOICE" · ✓ contains 2x2 party grid (party-row) · ✓ contains invoice number |
-| PDF  proforma | PASS | `doc-proforma.pdf` · 5.3 KB · 1 page(s) · ✓ contains "PROFORMA INVOICE" · ✓ contains "PI-2026-0008" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
+| PDF  proforma | PASS | `doc-proforma.pdf` · 5.7 KB · 2 page(s) · ✓ contains "PROFORMA INVOICE" · ✓ contains "PI-2026-0008" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
 | XLSX proforma | PASS | `doc-proforma.xlsx` · 9.7 KB · ✓ contains "Proforma Invoice" · ✓ contains "PI-2026-0008" |
 | PDF  packing | PASS | `doc-packing.pdf` · 4.6 KB · 1 page(s) · ✓ contains "PACKING LIST" · ✓ contains "PL-2026-0009" · ✓ contains "GROSS KG" · ✓ contains "MEASUREMENT" · ✓ pages>=1 · ✓ A4 portrait |
 | XLSX packing | PASS | `doc-packing.xlsx` · 9.4 KB · ✓ contains "Packing List" · ✓ contains "PL-2026-0009" · ✓ contains "Measurement" |

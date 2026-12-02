@@ -1666,7 +1666,7 @@ function pdfMakeKit(pdf,page,font,fontBold,rgb,pw,ph,margin){
       let ty=st.y-hh+8
       if(title){this.abs(title,margin+8,ty,{size,bold:true});ty-=13}
       for(const l of lines){this.abs(l,margin+8,ty,{size});ty-=size+3}
-      st.y-=hh+6
+      st.y-=hh+14
       return st.y
     }
   }
