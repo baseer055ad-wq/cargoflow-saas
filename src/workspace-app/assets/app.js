@@ -343,7 +343,7 @@ function documents(){return `${title('Documents','Create, save, duplicate and pr
 function tableDocs(arr){return `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Customer</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>`<tr><td><span class="chip blue">${esc(DOCS[d.type]?.title||d.type)}</span></td><td><b>${esc(d.number)}</b></td><td>${esc(d.date||'—')}</td><td>${esc(partyName(d.consignee)||d.manualConsignee||'—')}</td><td>${d.type==='commercial'||d.type==='proforma'?money((d.lines||[]).reduce((t,l)=>t+N(l.qty)*N(l.unitPrice),0),d.currency):'—'}</td><td>${button('Open','editDoc','outline sm',`data-id="${d.id}"`)} ${button('Print','printDoc','ghost sm',`data-id="${d.id}"`)} ${button('Copy','duplicateDoc','outline sm',`data-id="${d.id}"`)} ${button('Delete','deleteDoc','danger sm',`data-id="${d.id}"`)}</td></tr>`).join('')}</tbody></table></div>`}
 function partyName(pid){return db.parties.find(x=>x.id===pid)?.name||''}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
-function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0}];LINE_MEAS=['packing','do','origin'].includes(type);
+function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}];LINE_MEAS=['packing','do','origin'].includes(type);
 
 // Helper for party dropdowns with auto-fill support
 function partySel(label, name, role, value) {
@@ -353,7 +353,8 @@ function partySel(label, name, role, value) {
 
 return `${title(editId?'Edit '+DOCS[type].title:'New '+DOCS[type].title,DOCS[type].subtitle,button('← Documents','goDocs','outline'))}<form class="card form-panel" id="docForm"><input name="type" type="hidden" value="${type}"><div class="hint" style="margin-bottom:21px">Select a saved shipment and parties to reuse details. You can also type any party's information manually. The sample fields are editable; carrier-issued BLs, customs GDs and official certificates must be completed/issued through authorized channels.</div><div class="form-grid three">${sel('Link to shipment','shipment',shipmentsOpts(),v('shipment',sf?.id||''),'', 'data-change="shipment"')}${field('Document / reference number *','number',v('number',DOCS[type].prefix+'-'+String(db.counter).padStart(5,'0')),'text','required')}${field('Date','date',v('date',today()),'date')}${currencySel('currency',cur)}${field('Invoice / shipment reference','reference',v('reference',sf?.ref||''))}${sel('Incoterm','incoterm',['FOB','CFR','CIF','EXW','FCA','CPT','CIP','DAP','DPU','DDP','Other'],v('incoterm','FOB'))}</div>
 <h4 class="page-subheading">Companies and contacts</h4><div class="form-grid three">${partySel('Shipper / exporter','shipper','shipper',v('shipper'))}${partySel('Consignee / buyer','consignee','consignee',v('consignee'))}${partySel('Notify party','notify','notify',v('notify'))}${area('Manual shipper details','manualShipper',v('manualShipper'))}${area('Manual consignee details','manualConsignee',v('manualConsignee'))}${area('Manual notify party details','manualNotify',v('manualNotify'))}</div><div class="split-note">Choose a saved party, or leave the selection blank and enter company name, address, phone and email in the manual box. Saved company details are printed automatically.</div>
-<h4 class="page-subheading">Shipping & reference information</h4><div class="form-grid three">${field('Vessel name','vessel',v('vessel'))}${field('Voyage','voyage',v('voyage'))}${field('Shipping line','shippingLine',v('shippingLine'))}${field('Port of loading','pol',v('pol'))}${field('Port of discharge','pod',v('pod'))}${field('Final place of delivery','delivery',v('delivery'))}${field('ETD','etd',v('etd'),'date')}${field('ETA','eta',v('eta'),'date')}${field('BL / booking number','blNo',v('blNo'))}${field('Container number(s)','container',v('container'))}${field('Seal number(s)','seal',v('seal'))}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Other'],v('containerType','20GP'))}${field('Gross weight KG','grossWeight',v('grossWeight'),'number','step="0.001"')}${field('Net weight KG','netWeight',v('netWeight'),'number','step="0.001"')}${field('Total packages','packages',v('packages'),'number')}</div>
+<h4 class="page-subheading">Shipping & reference information</h4><div class="form-grid three">${field('Vessel name','vessel',v('vessel'))}${field('Voyage','voyage',v('voyage'))}${field('Shipping line','shippingLine',v('shippingLine'))}${field('Port of loading','pol',v('pol'))}${field('Port of discharge','pod',v('pod'))}${field('Final place of delivery','delivery',v('delivery'))}${field('ETD','etd',v('etd'),'date')}${field('ETA','eta',v('eta'),'date')}${field('BL / booking number','blNo',v('blNo'))}${field('Container number(s)','container',v('container'))}${field('Seal number(s)','seal',v('seal'))}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Other'],v('containerType','20GP'))}${field('Gross weight KG (manual)','grossWeight',v('grossWeight'),'number','step="0.001"')}${field('Net weight KG (manual)','netWeight',v('netWeight'),'number','step="0.001"')}${field('Total packages (manual)','packages',v('packages'),'number')}</div>
+<div id="calculatedTotals" class="calculated-totals" style="display:none;"></div>
 ${ish?`<h4 class="page-subheading">Invoice details</h4><div class="form-grid three">${field('Country of export','countryOfExport',v('countryOfExport'))}${field('Country of destination','countryOfDestination',v('countryOfDestination'))}${field('Purpose of export','purposeOfExport',v('purposeOfExport'))}${field('Import party name','name',v('name'))}${field('Import party country','country',v('country'))}${field('Import party address','address',v('address'))}${field('Import party tax ID','taxId',v('taxId'))}${field('Import party reg #','regId',v('regId'))}${field('Import party phone','phone',v('phone'))}</div>`:''}
 ${type==='gd'?`<h4 class="page-subheading">Pakistan GD reference fields (editable worksheet)</h4><div class="form-grid three">${sel('Declaration type','gdKind',[['export','Export GD (Form E)'],['import','Import GD (Form I)']],v('gdKind','export'))}${field('GD / declaration reference','gdRef',v('gdRef'))}${field('Collectorate / customs station','collectorate',v('collectorate'))}${field('Customs agent / license','agent',v('agent'))}${field('Importer / exporter NTN','ntn',v('ntn'))}${field('STRN / sales tax','strn',v('strn'))}${field('IGM / EGM number','igm',v('igm'))}${field('Country of origin','originCountry',v('originCountry'))}${field('Assessable value PKR','assessable',v('assessable'),'number','step="0.01"')}${field('Duty / taxes PKR','duty',v('duty'),'number','step="0.01"')}</div><div class="hint warning" style="margin-top:15px">This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.</div>`:''}
 ${type==='bl'?`<h4 class="page-subheading">Bill of lading preparation details</h4><div class="form-grid three">${field('Place of issue','placeOfIssue',v('placeOfIssue'))}${sel('Freight terms','freightTerms',['Prepaid','Collect','As arranged'],v('freightTerms','As arranged'))}${sel('Number of originals','originals',['3','1','2','4','E-B/L (no paper originals)'],v('originals','3'))}</div>`:''}
@@ -364,7 +365,21 @@ ${hasItems?`<h4 class="page-subheading">Goods / line items</h4><div class="hint"
 <h4 class="page-subheading">Terms and remarks</h4><div class="form-grid">${field('Payment terms','payment',v('payment','As agreed'))}${field('Country of origin','country',v('country','Pakistan'))}${area('Terms, instructions or remarks','remarks',v('remarks'),'span2')}</div><div class="form-actions">${button('Save document','saveDoc','primary')}${button('Save & Print','savePrintDoc','dark')}${button('Save PDF','savePdfDoc','outline')}${button('Save Excel','saveExcelDoc','outline')}${button('Cancel','goDocs','outline')}</div></form>`}
 function lineRow(l,i){return `<tr data-row="${i}"><td><select class="productPick" aria-label="Pick saved product"><option value="">Choose saved product…</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.description.slice(0,72))}</option>`).join('')}</select><input data-line="description" aria-label="Description" placeholder="Or type goods description" value="${esc(l.description)}" style="margin-top:5px"></td><td><input data-line="hs" value="${esc(l.hs)}" aria-label="HS / PCT code"></td><td><input data-line="qty" type="number" min="0" step="0.001" value="${esc(l.qty)}" aria-label="Quantity"></td><td><input data-line="unit" value="${esc(l.unit||'PCS')}" aria-label="Unit"></td><td><input data-line="unitPrice" type="number" min="0" step="0.0001" value="${esc(l.unitPrice)}" aria-label="Unit price"></td><td><input data-line="weight" type="number" min="0" step="0.001" value="${esc(l.weight||0)}" aria-label="Gross kg"></td><td><input data-line="packages" type="number" min="0" value="${esc(l.packages||0)}" aria-label="Packages"></td>${LINE_MEAS?`<td><input data-line="measurement" value="${esc(l.measurement||'')}" placeholder="e.g. 1.20 × 1.05 × 0.80 m" aria-label="Measurement"></td>`:''}<td><button type="button" data-act="removeLine" data-idx="${i}" aria-label="Remove line">×</button></td></tr>`}
 function readLines(){return [...document.querySelectorAll('#lineRows tr')].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-line]')].map(f=>[f.dataset.line,f.value])))}
-function recalcLines(){let target=$('#invoiceTotals');if(!target)return;let ls=readLines();let currency=$('#docForm [name=currency]')?.value||'USD';let total=ls.reduce((a,l)=>a+N(l.qty)*N(l.unitPrice),0),qty=ls.reduce((a,l)=>a+N(l.qty),0),weight=ls.reduce((a,l)=>a+N(l.weight),0);target.innerHTML=`<div class="totalrow"><span>Total quantity</span><b>${qty.toLocaleString()}</b></div><div class="totalrow"><span>Gross weight (line totals)</span><b>${weight.toLocaleString()} kg</b></div><div class="totalrow big"><span>Total value</span><span>${money(total,currency)}</span></div>`}
+function recalcLines(){let target=$('#invoiceTotals');if(!target)return;let ls=readLines();let currency=$('#docForm [name=currency]')?.value||'USD';let total=ls.reduce((a,l)=>a+N(l.qty)*N(l.unitPrice),0),qty=ls.reduce((a,l)=>a+N(l.qty),0),weight=ls.reduce((a,l)=>a+N(l.weight),0),packages=ls.reduce((a,l)=>a+N(l.packages),0);target.innerHTML=`<div class="totalrow"><span>Total quantity</span><b>${qty.toLocaleString()}</b></div><div class="totalrow"><span>Gross weight (line totals)</span><b>${weight.toLocaleString()} kg</b></div><div class="totalrow"><span>Total packages (line totals)</span><b>${packages.toLocaleString()}</b></div><div class="totalrow big"><span>Total value</span><span>${money(total,currency)}</span></div>`;updateCalculatedTotalsDisplay(ls,weight,packages)}
+function updateCalculatedTotalsDisplay(lines,calcWeight,calcPackages){
+  const calcDiv=$('#calculatedTotals');
+  if(!calcDiv)return;
+  const manualWeight=N($('#docForm [name=grossWeight]')?.value||0);
+  const manualPackages=N($('#docForm [name=packages]')?.value||0);
+  const hasManualWeight=manualWeight>0,hasManualPackages=manualPackages>0;
+  const weightDiff=hasManualWeight?Math.abs(manualWeight-calcWeight):0;
+  const pkgDiff=hasManualPackages?Math.abs(manualPackages-calcPackages):0;
+  const weightWarn=hasManualWeight&&weightDiff>0.001;
+  const pkgWarn=hasManualPackages&&pkgDiff>0.5;
+  if(!hasManualWeight&&!hasManualPackages){calcDiv.style.display='none';return}
+  calcDiv.style.display='block';
+  calcDiv.innerHTML=`<div class="calc-display"><strong>Calculated from line items:</strong><br>Gross weight: ${calcWeight.toLocaleString()} kg | Total packages: ${calcPackages.toLocaleString()}${hasManualWeight?`<br><span class="${weightWarn?'warn':''}">Manual gross weight: ${manualWeight.toLocaleString()} kg ${weightWarn?`⚠ Differs by ${weightDiff.toLocaleString()} kg`:'✓ Matches'}</span>`:''}${hasManualPackages?`<br><span class="${pkgWarn?'warn':''}">Manual packages: ${manualPackages.toLocaleString()} ${pkgWarn?`⚠ Differs by ${pkgDiff.toLocaleString()}`:'✓ Matches'}</span>`:''}</div>`
+}
 function preview(){let d=db.documents.find(x=>x.id===editId);return `${title('Document preview','Check before printing or exporting.',button('← Documents','goDocs','outline'))}${d?card(DOCS[d.type]?.title||'Document',`${button('Print / Save PDF','printDoc','primary',`data-id="${d.id}"`)} ${button('Save as PDF','pdfDoc','dark',`data-id="${d.id}"`)} ${button('Save as Excel (.xlsx)','excelDoc','outline',`data-id="${d.id}"`)} ${button('Word-compatible .doc','wordDoc','outline',`data-id="${d.id}"`)} ${button('Edit','editDoc','outline',`data-id="${d.id}"`)}<div class="hint" style="margin-top:12px">Save as PDF creates a programmatic PDF. Save as Excel downloads an editable .xlsx spreadsheet. Print → Save as PDF uses your browser's print dialog. The Word-compatible .doc is an editable HTML-based document, not a native .docx.</div><div style="margin-top:20px;border:1px solid #e3e8ec;padding:15px;background:white">${docMarkup(d)}</div>`):empty('Document not found')}`}
 function partBlock(label,pid,manual){let p=db.parties.find(x=>x.id===pid);let val=p?`${p.name}\n${p.address||''}\n${p.city||''} ${p.country||''}\n${p.phone||''}\n${p.email||''}\n${p.tax?'Tax / NTN: '+p.tax:''}`:manual||'—';return `<div class="part"><b>${esc(label)}</b><div style="white-space:pre-wrap;line-height:1.55">${esc(val)}</div></div>`}
 function docMarkup(d) {
@@ -477,18 +492,28 @@ function docMarkup(d) {
     let sigTitle = d.manualShipper || d.shipper?.position || '[Position in the Company]';
     let sigDate = d.manualShipper || d.shipper?.date || '[Date]';
     bottomHtml = '<div class="declaration">I hereby certify that this invoice shows the actual price of goods described, that no other invoice has been issued, and that all particulars are true and correct.</div>' +
-      '<div class="signatures">' +
-        '<div class="sig-col"><div>Shipper / Exporter</div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Name</span><span class="party-val">' + sigName + '</span></div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Job Title</span><span class="party-val">' + sigTitle + '</span></div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Date</span><span class="party-val">' + sigDate + '</span></div>' +
-          '<div class="sig-line">Signature</div></div>' +
-        '<div class="sig-col"><div>Shipper / Exporter</div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Name</span><span class="party-val">' + sigName + '</span></div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Job Title</span><span class="party-val">' + sigTitle + '</span></div>' +
-          '<div class="party-field" style="margin-bottom:2px"><span class="party-label">Date</span><span class="party-val">' + sigDate + '</span></div>' +
-          '<div class="sig-line">Signature</div></div>' +
+      '<div class="signature-stamp-box">' +
+        '<div class="inner">' +
+          '<div class="col"><div class="label">AUTHORIZED SIGNATURE</div><div class="line"></div></div>' +
+          '<div class="col"><div class="label">COMPANY STAMP</div><div class="line"></div></div>' +
+        '</div>' +
       '</div>';
+  } else if (d.type === 'packing') {
+    // Packing List - same signature/stamp box
+    bottomHtml = '<div class="signature-stamp-box">' +
+      '<div class="inner">' +
+        '<div class="col"><div class="label">AUTHORIZED SIGNATURE</div><div class="line"></div></div>' +
+        '<div class="col"><div class="label">COMPANY STAMP</div><div class="line"></div></div>' +
+      '</div>' +
+    '</div>';
+  } else if (['bl','gd','do','booking','origin'].includes(d.type)) {
+    // Carrier/Authority documents - authorization section
+    bottomHtml = '<div class="signature-stamp-box">' +
+      '<div class="inner">' +
+        '<div class="col"><div class="label">AUTHORIZED SIGNATORY</div><div class="line"></div></div>' +
+        '<div class="col"><div class="label">CARRIER / AUTHORITY</div><div class="line"></div></div>' +
+      '</div>' +
+    '</div>';
   } else {
     bottomHtml = '<div class="paper-bottom"><div>Prepared by / authorized signature:<br><br>____________________________</div><div>Company stamp:<br><br>____________________________</div></div>';
   }
@@ -497,7 +522,7 @@ function docMarkup(d) {
 
   return headerHtml + partyHtml + shippingHtml + itemsHtml + totalsHtml + gdHtml + doHtml + remarksHtml + bottomHtml + footerHtml;
 }
-function paperCSS(){return `body{font-family:Arial,sans-serif;color:#000;margin:20px} .paper{max-width:980px;margin:auto;border:1px solid #000;padding:22px;font-size:11.5px} .paper-head{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:14px;margin-bottom:14px} .paper-head h1{font-size:22px;margin:0 0 4px;color:#117dd2;text-align:right} .paper-head h1 span{display:block;font-size:13px;color:#000;font-weight:normal} .paper-head .logo{font-weight:800;font-size:15px;color:#117dd2} .party-row{display:flex;gap:16px;margin-bottom:14px} .party-col{flex:1;border:1px solid #000;padding:8px} .party-title{font-weight:bold;font-size:11px;margin-bottom:6px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .party-field{display:flex;justify-content:space-between;margin-bottom:3px} .party-label{font-weight:bold;width:45%} .party-val{border-bottom:1px solid #999;min-width:110px;padding-bottom:1px} table.items{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:10.5px} table.items th,table.items td{border:1px solid #000;padding:4px 6px;text-align:left} table.items th{background:#eef;font-weight:bold;text-align:center} table.items td.center{text-align:center} table.items td.right{text-align:right} .totals-block{float:right;width:220px;border:1px solid #000;margin:0 0 14px 14px} .totals-block .lbl{font-weight:bold;font-size:11px;margin-bottom:4px;text-align:center} .totals-block .row{display:flex;justify-content:space-between;margin-bottom:2px;font-size:10px} .totals-block .grand{background:#117dd2;color:#fff;font-weight:bold;margin-top:5px;padding-top:3px;border-top:2px solid #000} .declaration{border:1px solid #000;padding:8px;font-size:10px;line-height:1.4;margin-bottom:14px} .signatures{display:flex;gap:16px;margin-top:20px} .sig-col{flex:1;border-top:1px solid #000;padding-top:6px} .sig-line{border-top:1px solid #000;margin-top:34px;padding-top:3px;font-size:10px} .page-footer{font-size:9px;color:#555;margin-top:20px;text-align:center;border-top:1px solid #ccc;padding-top:8px} .paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #000;margin:20px 0}.part{padding:12px;border-right:1px solid #000;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#000;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #000;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #000;padding:8px;text-align:left}.paper-items th{background:#eef}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#000}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ccc;margin-top:40px;padding-top:12px} @media print{body{margin:0}.paper{border:none;box-shadow:none}.party-col,.items,.totals-block,.declaration,.signatures,.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
+function paperCSS(){return `body{font-family:Arial,sans-serif;color:#000;margin:20px} .paper{max-width:980px;margin:auto;border:1px solid #000;padding:22px;font-size:11.5px} .paper-head{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:14px;margin-bottom:14px} .paper-head h1{font-size:22px;margin:0 0 4px;color:#117dd2;text-align:right} .paper-head h1 span{display:block;font-size:13px;color:#000;font-weight:normal} .paper-head .logo{font-weight:800;font-size:15px;color:#117dd2} .party-row{display:flex;gap:16px;margin-bottom:14px} .party-col{flex:1;border:1px solid #000;padding:8px} .party-title{font-weight:bold;font-size:11px;margin-bottom:6px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .party-field{display:flex;justify-content:space-between;margin-bottom:3px} .party-label{font-weight:bold;width:45%} .party-val{border-bottom:1px solid #999;min-width:110px;padding-bottom:1px} table.items{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:10.5px} table.items th,table.items td{border:1px solid #000;padding:4px 6px;text-align:left} table.items th{background:#eef;font-weight:bold;text-align:center} table.items td.center{text-align:center} table.items td.right{text-align:right} .totals-block{float:right;width:220px;border:1px solid #000;margin:0 0 14px 14px} .totals-block .lbl{font-weight:bold;font-size:11px;margin-bottom:4px;text-align:center} .totals-block .row{display:flex;justify-content:space-between;margin-bottom:2px;font-size:10px} .totals-block .grand{background:#117dd2;color:#fff;font-weight:bold;margin-top:5px;padding-top:3px;border-top:2px solid #000} .declaration{border:1px solid #000;padding:8px;font-size:10px;line-height:1.4;margin-bottom:14px} .signatures{display:flex;gap:16px;margin-top:20px} .sig-col{flex:1;border-top:1px solid #000;padding-top:6px} .sig-line{border-top:1px solid #000;margin-top:34px;padding-top:3px;font-size:10px} .calc-display{background:#f8f9fa;border:1px solid #ddd;padding:10px;margin:10px 0;font-size:11px} .calc-display .warn{color:#c62828;font-weight:bold} .signature-stamp-box{border:2px solid #000;margin-top:15px;padding:12px} .signature-stamp-box .inner{display:flex;gap:20px} .signature-stamp-box .col{flex:1} .signature-stamp-box .label{font-weight:bold;font-size:11px;margin-bottom:8px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .signature-stamp-box .line{height:50px;border-top:1px solid #000;margin-top:30px;font-size:10px;text-align:center} .page-footer{font-size:9px;color:#555;margin-top:20px;text-align:center;border-top:1px solid #ccc;padding-top:8px} .paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #000;margin:20px 0}.part{padding:12px;border-right:1px solid #000;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#000;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #000;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #000;padding:8px;text-align:left}.paper-items th{background:#eef}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#000}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ccc;margin-top:40px;padding-top:12px} @media print{body{margin:0}.paper{border:none;box-shadow:none}.party-col,.items,.totals-block,.declaration,.signatures,.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
 function download(filename,content,mime='text/plain'){let b=new Blob([content],{type:mime}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 function printDocument(d){let w=window.open('','_blank');if(!w){toast('Please allow pop-ups, then try printing again.');return}w.document.open();w.document.write(`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function wordDocument(d){download((d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.doc',`<html><head><meta charset="utf-8"><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`,'application/msword')}
@@ -767,6 +792,18 @@ function createStyles() {
       alignment: { ...s.alignment.leftTop },
       fill: { ...s.fills.white },
       border: { ...baseBorder },
+    }),
+    
+    signatureLine: () => ({
+      font: { ...s.fonts.value },
+      alignment: { ...s.alignment.left },
+      fill: { ...s.fills.white },
+      border: {
+        bottom: { style: 'medium', color: { argb: s.colors.black } },
+        top: { style: 'none' },
+        left: { style: 'none' },
+        right: { style: 'none' },
+      },
     }),
   };
 }
@@ -1361,6 +1398,49 @@ async function exportExcelPro(d) {
     }
     
     // ========================================================================
+    // SIGNATURE & STAMP BOX
+    // ========================================================================
+    
+    row += 2; // Empty rows
+    const isCarrierAuthority = ['bl','gd','do','booking','origin'].includes(d.type);
+    
+    // Determine labels based on document type
+    let leftLabel = 'AUTHORIZED SIGNATURE';
+    let rightLabel = 'COMPANY STAMP';
+    if (isCarrierAuthority) {
+      leftLabel = 'AUTHORIZED SIGNATORY';
+      rightLabel = 'CARRIER / AUTHORITY';
+    }
+    
+    // Merge cells for the box - left half and right half
+    const halfCol = Math.floor(maxCol / 2);
+    const leftStart = String.fromCharCode(64 + 1);
+    const leftEnd = String.fromCharCode(64 + halfCol);
+    const rightStart = String.fromCharCode(64 + halfCol + 1);
+    const rightEnd = String.fromCharCode(64 + maxCol);
+    
+    // Box header row
+    sheet.getCell(`${leftStart}${row}`).value = leftLabel;
+    sheet.getCell(`${leftStart}${row}`).style = styles.sectionHeader();
+    sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+    
+    sheet.getCell(`${rightStart}${row}`).value = rightLabel;
+    sheet.getCell(`${rightStart}${row}`).style = styles.sectionHeader();
+    sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+    sheet.getRow(row).height = 24;
+    row++;
+    
+    // Empty rows for signature/stamp area
+    for (let i = 0; i < 3; i++) {
+      sheet.mergeCells(`${leftStart}${row}:${leftEnd}${row}`);
+      sheet.getCell(`${leftStart}${row}`).style = styles.signatureLine();
+      sheet.mergeCells(`${rightStart}${row}:${rightEnd}${row}`);
+      sheet.getCell(`${rightStart}${row}`).style = styles.signatureLine();
+      sheet.getRow(row).height = 18;
+      row++;
+    }
+    
+    // ========================================================================
     // TERMS & REMARKS
     // ========================================================================
     
@@ -1557,6 +1637,26 @@ function pdfMakeKit(pdf,page,font,fontBold,rgb,pw,ph,margin){
       st.y=y0-hh
       return st.y
     },
+    // New professional signature/stamp box
+    signatureStampBox({leftLabel='AUTHORIZED SIGNATURE',rightLabel='COMPANY STAMP',height=80}={}){
+      const contentW=pw-2*margin
+      const colW=contentW/2
+      if(st.y-height<margin+26)this.newPage()
+      const y0=st.y
+      const boxY=y0-height
+      // Outer border
+      this.box(margin,boxY,contentW,height,{line:INK,lw:1.5})
+      // Vertical divider
+      this.hline(margin+colW,margin+colW,y0,{color:INK,lw:1})
+      // Left column
+      this.abs(leftLabel,margin+colW/2,y0-14,{size:9,bold:true,align:'center',color:INK})
+      this.hline(margin+4,margin+colW-4,boxY+20,{color:INK,lw:0.8})
+      // Right column
+      this.abs(rightLabel,margin+colW+colW/2,y0-14,{size:9,bold:true,align:'center',color:INK})
+      this.hline(margin+colW+4,margin+contentW-4,boxY+20,{color:INK,lw:0.8})
+      st.y=boxY-8
+      return st.y
+    },
     noteBox(text,{title=null,size=8}={}){
       const contentW=pw-2*margin
       const lines=this.wrap(text,contentW-16,size)
@@ -1642,11 +1742,8 @@ function renderInvoice(pdf,k,d,co){
   // Declaration
   k.noteBox('I hereby certify that this invoice shows the actual price of goods described, that no other invoice has been issued, and that all particulars are true and correct.',{title:'DECLARATION'})
 
-  // Signatures (two columns per inv24)
-  const sigName=d.signatoryName||partyLinesOf(d,'shipper')[0]||'[First Name & Last Name]'
-  const sigTitle=d.signatoryTitle||'[Position in the Company]'
-  const sigDate=d.signatoryDate||today()
-  k.signatures([{caption:'SHIPPER / EXPORTER',fields:[sigName,sigTitle,sigDate]}, {caption:'SHIPPER / EXPORTER',fields:[sigName,sigTitle,sigDate]}])
+  // Professional signature & stamp box
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATURE',rightLabel:'COMPANY STAMP',height:80})
 
   k.finish()
 }
@@ -1686,7 +1783,7 @@ function renderPacking(pdf,k,d,co){
   k.y-=14
 
   k.noteBox(d.remarks||'—',{title:'Terms & Remarks'})
-  k.signatures([{caption:'SHIPPER / EXPORTER',fields:[d.signatoryName||partyLinesOf(d,'shipper')[0]||'',d.signatoryTitle||'',d.signatoryDate||today()]}, {caption:'CONSIGNEE / BUYER',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATURE',rightLabel:'COMPANY STAMP',height:80})
   k.finish()
 }
 
@@ -1718,7 +1815,7 @@ function renderBL(pdf,k,d,co){
   k.y-=10
 
   k.noteBox(d.remarks||'—',{title:'Terms & Remarks'})
-  k.signatures([{caption:'SHIPPER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CARRIER',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -1745,7 +1842,7 @@ function renderDO(pdf,k,d,co){
   k.y-=6
 
   k.noteBox(d.remarks||'—',{title:'Remarks'})
-  k.signatures([{caption:'AUTHORIZED SIGNATORY',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'TERMINAL RECEIPT',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -1773,7 +1870,7 @@ function renderGD(pdf,k,d,co){
   k.y-=6
 
   k.noteBox('This is a preliminary customs worksheet, not a submitted or official WeBOC/PSW Goods Declaration. Actual fields and rules must be checked against the sample GD and customs requirements.',{title:'NOTICE'})
-  k.signatures([{caption:'DECLARANT',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CUSTOMS AGENT',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -1800,7 +1897,7 @@ function renderBooking(pdf,k,d,co){
   k.y-=6
 
   k.noteBox(d.remarks||'—',{title:'Special Instructions'})
-  k.signatures([{caption:'SHIPPER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'FORWARDER / BOOKING AGENT',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -1827,7 +1924,7 @@ function renderOrigin(pdf,k,d,co){
   k.y-=6
 
   k.noteBox('This worksheet is for reference only. An official Certificate of Origin must be obtained from the authorized chamber of commerce.',{title:'NOTICE'})
-  k.signatures([{caption:'EXPORTER',fields:[d.signatoryName||'',d.signatoryTitle||'',today()]}, {caption:'CHAMBER OF COMMERCE',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -1850,7 +1947,7 @@ function renderGeneric(pdf,k,d,co){
       {size:7,rowH:12,aligns:['center','left','center','center','center','right','center','center','right'],wrapCols:[1]})
   }
   k.noteBox(d.remarks||'—',{title:'Remarks'})
-  k.signatures([{caption:'AUTHORIZED',fields:['','',today()]}])
+  k.signatureStampBox({leftLabel:'AUTHORIZED SIGNATORY',rightLabel:'CARRIER / AUTHORITY',height:80})
   k.finish()
 }
 
@@ -2927,7 +3024,48 @@ function settings(){let c=db.company;return `${title('Company settings & backup'
 function csvExport(){let cols=['name','role','address','city','country','contact','phone','email','tax','notes'];let rows=[cols.join(','),...db.parties.map(p=>cols.map(c=>'"'+String(p[c]||'').replaceAll('"','""')+'"').join(','))];download('cargoflow-parties.csv','\ufeff'+rows.join('\r\n'),'text/csv;charset=utf-8')}
 function saveRecord(kind,form,pid){let val=formData(form);let old=db[kind].find(x=>x.id===pid);let rec={...old,...val,id:pid||id(),updated:new Date().toISOString()};if(old){db[kind][db[kind].findIndex(x=>x.id===pid)]=rec}else db[kind].push(rec);persist();toast('Saved successfully');return rec}
 function getDocInput(){let form=$('#docForm');return {...formData(form),lines:$('#lineRows')?readLines():[]}}
-async function saveDoc(mode){let f=$('#docForm');if(!f?.reportValidity())return;let data=getDocInput();await autoSavePartiesFromDocument(data);await autoSaveProductsFromDocument(data);let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}persist();await saveWorkspace();toast('Document saved');editId=rec.id;if(mode==='pdf')exportPDF(rec);else if(mode==='excel')exportExcel(rec);else if(mode)printDocument(rec);else{page='preview';render()}}
+async function saveDoc(mode){
+  let f=$('#docForm');
+  if(!f?.reportValidity())return;
+  let data=getDocInput();
+  
+  // Calculate totals from line items for validation
+  const lines = data.lines || [];
+  const calcWeight = lines.reduce((sum, l) => sum + N(l.weight), 0);
+  const calcPackages = lines.reduce((sum, l) => sum + N(l.packages), 0);
+  const manualWeight = N(data.grossWeight || 0);
+  const manualPackages = N(data.packages || 0);
+  
+  // Show warning if manual totals differ from calculated line totals
+  const weightDiff = manualWeight > 0 ? Math.abs(manualWeight - calcWeight) : 0;
+  const pkgDiff = manualPackages > 0 ? Math.abs(manualPackages - calcPackages) : 0;
+  const weightWarn = manualWeight > 0 && weightDiff > 0.001;
+  const pkgWarn = manualPackages > 0 && pkgDiff > 0.5;
+  
+  if (weightWarn || pkgWarn) {
+    const confirmMsg = 'Warning: Manual shipment totals differ from calculated line item totals.\n\n' +
+      (weightWarn ? `Gross weight: Manual ${manualWeight.toLocaleString()} kg vs Calculated ${calcWeight.toLocaleString()} kg (diff: ${weightDiff.toLocaleString()} kg)\n` : '') +
+      (pkgWarn ? `Total packages: Manual ${manualPackages.toLocaleString()} vs Calculated ${calcPackages.toLocaleString()} (diff: ${pkgDiff.toLocaleString()})\n` : '') +
+      '\nDo you want to proceed with the manual values (override)?';
+    
+    if (!modalConfirm(confirmMsg)) {
+      return; // User cancelled
+    }
+  }
+  
+  await autoSavePartiesFromDocument(data);
+  await autoSaveProductsFromDocument(data);
+  let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};
+  if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}
+  persist();
+  await saveWorkspace();
+  toast('Document saved');
+  editId=rec.id;
+  if(mode==='pdf')exportPDF(rec);
+  else if(mode==='excel')exportExcel(rec);
+  else if(mode)printDocument(rec);
+  else{page='preview';render()}
+}
 function initDoc(type='commercial',shipId=''){docType=type;editId=null;sourceShipment=shipId;lines=[{description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}];if(shipId){let s=db.shipments.find(x=>x.id===shipId);if(s?.goods)lines[0].description=s.goods}page='docForm';render()}
 function editDocument(idv){let d=db.documents.find(x=>x.id===idv);if(!d)return;editId=d.id;docType=d.type;sourceShipment=d.shipment||'';lines=(d.lines||[]).map(l=>({...l}));page='docForm';render()}
 function modalConfirm(message){return window.confirm(message)}

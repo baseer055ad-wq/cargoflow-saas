@@ -1,6 +1,6 @@
 # CargoFlow Export Verification Report
 
-Generated 2026-12-01 23:22 by `scripts/verify-exports.mjs`.
+Generated 2026-12-02 09:20 by `scripts/verify-exports.mjs`.
 
 **Result: 34/34 export flows passed** (0 failed).
 
@@ -11,24 +11,24 @@ cell value checked. Sample files are saved in `docs/samples/`.
 
 | Flow | Status | Details |
 |---|---|---|
-| PDF  commercial | PASS | `doc-commercial.pdf` · 5.7 KB · 2 page(s) · ✓ contains "COMMERCIAL INVOICE" · ✓ contains "MERIDIAN TRADING COMPANY" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "NORDSEE HANDELS GMBH" · ✓ contains "CI-2026-0007" · ✓ contains "7324.1000" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX commercial | PASS | `doc-commercial.xlsx` · 9.5 KB · ✓ contains "Commercial Invoice" · ✓ contains "Meridian Trading Company" · ✓ contains "CI-2026-0007" · ✓ contains "Nordsee Handels GmbH" |
-| WORD commercial | PASS | `doc-commercial.doc` · 9.2 KB · ✓ contains "COMMERCIAL INVOICE" · ✓ contains 2x2 party grid (party-row) · ✓ contains invoice number |
-| PDF  proforma | PASS | `doc-proforma.pdf` · 5.8 KB · 2 page(s) · ✓ contains "PROFORMA INVOICE" · ✓ contains "PI-2026-0008" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX proforma | PASS | `doc-proforma.xlsx` · 9.5 KB · ✓ contains "Proforma Invoice" · ✓ contains "PI-2026-0008" |
-| PDF  packing | PASS | `doc-packing.pdf` · 4.7 KB · 1 page(s) · ✓ contains "PACKING LIST" · ✓ contains "PL-2026-0009" · ✓ contains "GROSS KG" · ✓ contains "MEASUREMENT" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX packing | PASS | `doc-packing.xlsx` · 9.2 KB · ✓ contains "Packing List" · ✓ contains "PL-2026-0009" · ✓ contains "Measurement" |
+| PDF  commercial | PASS | `doc-commercial.pdf` · 5.3 KB · 1 page(s) · ✓ contains "COMMERCIAL INVOICE" · ✓ contains "MERIDIAN TRADING COMPANY" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "NORDSEE HANDELS GMBH" · ✓ contains "CI-2026-0007" · ✓ contains "7324.1000" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
+| XLSX commercial | PASS | `doc-commercial.xlsx` · 9.7 KB · ✓ contains "Commercial Invoice" · ✓ contains "Meridian Trading Company" · ✓ contains "CI-2026-0007" · ✓ contains "Nordsee Handels GmbH" |
+| WORD commercial | PASS | `doc-commercial.doc` · 9.0 KB · ✓ contains "COMMERCIAL INVOICE" · ✓ contains 2x2 party grid (party-row) · ✓ contains invoice number |
+| PDF  proforma | PASS | `doc-proforma.pdf` · 5.3 KB · 1 page(s) · ✓ contains "PROFORMA INVOICE" · ✓ contains "PI-2026-0008" · ✓ contains "SHIPPER / EXPORTER" · ✓ contains "TOTAL" · ✓ pages>=1 · ✓ A4 portrait |
+| XLSX proforma | PASS | `doc-proforma.xlsx` · 9.7 KB · ✓ contains "Proforma Invoice" · ✓ contains "PI-2026-0008" |
+| PDF  packing | PASS | `doc-packing.pdf` · 4.6 KB · 1 page(s) · ✓ contains "PACKING LIST" · ✓ contains "PL-2026-0009" · ✓ contains "GROSS KG" · ✓ contains "MEASUREMENT" · ✓ pages>=1 · ✓ A4 portrait |
+| XLSX packing | PASS | `doc-packing.xlsx` · 9.4 KB · ✓ contains "Packing List" · ✓ contains "PL-2026-0009" · ✓ contains "Measurement" |
 | PDF  bl | PASS | `doc-bl.pdf` · 5.0 KB · 1 page(s) · ✓ contains "BILL OF LADING" · ✓ contains "BL-2026-0010" · ✓ contains "FREIGHT TERMS" · ✓ contains "PREPAID" · ✓ contains "PLACE OF ISSUE" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX bl | PASS | `doc-bl.xlsx` · 9.5 KB · ✓ contains "Bill of Lading" · ✓ contains "BL-2026-0010" · ✓ contains "Freight terms" |
+| XLSX bl | PASS | `doc-bl.xlsx` · 9.7 KB · ✓ contains "Bill of Lading" · ✓ contains "BL-2026-0010" · ✓ contains "Freight terms" |
 | PDF  gd | PASS | `doc-gd.pdf` · 4.1 KB · 1 page(s) · ✓ contains "GOODS DECLARATION" · ✓ contains "GD-2026-0011" · ✓ contains "EXPORT GD (FORM E)" · ✓ contains "GD-KHI-88231" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX gd | PASS | `doc-gd.xlsx` · 9.5 KB · ✓ contains "Goods Declaration" · ✓ contains "GD-2026-0011" |
-| PDF  do | PASS | `doc-do.pdf` · 4.2 KB · 1 page(s) · ✓ contains "DELIVERY ORDER" · ✓ contains "DO-2026-0012" · ✓ contains "DO-2026-0512" · ✓ contains "QICT" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX do | PASS | `doc-do.xlsx` · 9.2 KB · ✓ contains "Delivery Order" · ✓ contains "DO-2026-0012" |
+| XLSX gd | PASS | `doc-gd.xlsx` · 9.7 KB · ✓ contains "Goods Declaration" · ✓ contains "GD-2026-0011" |
+| PDF  do | PASS | `doc-do.pdf` · 4.1 KB · 1 page(s) · ✓ contains "DELIVERY ORDER" · ✓ contains "DO-2026-0012" · ✓ contains "DO-2026-0512" · ✓ contains "QICT" · ✓ pages>=1 · ✓ A4 portrait |
+| XLSX do | PASS | `doc-do.xlsx` · 9.4 KB · ✓ contains "Delivery Order" · ✓ contains "DO-2026-0012" |
 | PDF  booking | PASS | `doc-booking.pdf` · 4.7 KB · 1 page(s) · ✓ contains "SHIPPING INSTRUCTIONS" · ✓ contains "SI-2026-0013" · ✓ contains "MSC AURORA" · ✓ contains "126W" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX booking | PASS | `doc-booking.xlsx` · 9.4 KB · ✓ contains "Shipping Instructions" · ✓ contains "SI-2026-0013" |
-| PDF  origin | PASS | `doc-origin.pdf` · 4.8 KB · 1 page(s) · ✓ contains "CERTIFICATE OF ORIGIN" · ✓ contains "CO-2026-0014" · ✓ contains "ORIGIN CRITERION" · ✓ contains "KARACHI CHAMBER" · ✓ pages>=1 · ✓ A4 portrait |
-| XLSX origin | PASS | `doc-origin.xlsx` · 9.3 KB · ✓ contains "Certificate of Origin" · ✓ contains "CO-2026-0014" · ✓ contains "Origin criterion" |
-| PRINT commercial | PASS | `print-commercial.html` · 9.3 KB · ✓ contains <style> with print CSS · ✓ contains 2x2 invoice party grid · ✓ contains goods table · ✓ contains totals |
+| XLSX booking | PASS | `doc-booking.xlsx` · 9.6 KB · ✓ contains "Shipping Instructions" · ✓ contains "SI-2026-0013" |
+| PDF  origin | PASS | `doc-origin.pdf` · 4.7 KB · 1 page(s) · ✓ contains "CERTIFICATE OF ORIGIN" · ✓ contains "CO-2026-0014" · ✓ contains "ORIGIN CRITERION" · ✓ contains "KARACHI CHAMBER" · ✓ pages>=1 · ✓ A4 portrait |
+| XLSX origin | PASS | `doc-origin.xlsx` · 9.5 KB · ✓ contains "Certificate of Origin" · ✓ contains "CO-2026-0014" · ✓ contains "Origin criterion" |
+| PRINT commercial | PASS | `print-commercial.html` · 9.0 KB · ✓ contains <style> with print CSS · ✓ contains 2x2 invoice party grid · ✓ contains goods table · ✓ contains totals |
 | CALC freightCalc math | PASS | ✓ landed total = 61,348.95 USD · ✓ converted ≈ 17,085,682.58 PKR · ✓ unit cost ≈ 20,100.80 PKR · ✓ selling @25% ≈ 26,801.07 PKR · ✓ scenarios 10/20/25/30 |
 | CALC calculateFreight UI | PASS | ✓ result rendered |
 | PDF  freight | PASS | `freight.pdf` · 4.1 KB · 2 page(s) · ✓ contains "FREIGHT" · ✓ contains "MARGIN SCENARIOS" · ✓ contains "LANDED COST" · ✓ contains "CARGO VOLUME" · ✓ contains "CHARGEABLE WEIGHT" · ✓ pages>=1 · ✓ A4 portrait |
