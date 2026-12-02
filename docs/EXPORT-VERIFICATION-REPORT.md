@@ -1,6 +1,6 @@
 # CargoFlow Export Verification Report
 
-Generated 2026-12-02 10:06 by `scripts/verify-exports.mjs`.
+Generated 2026-12-02 10:33 by `scripts/verify-exports.mjs`.
 
 **Result: 34/34 export flows passed** (0 failed).
 

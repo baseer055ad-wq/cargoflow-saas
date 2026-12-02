@@ -1660,13 +1660,16 @@ function pdfMakeKit(pdf,page,font,fontBold,rgb,pw,ph,margin){
     noteBox(text,{title=null,size=8}={}){
       const contentW=pw-2*margin
       const lines=this.wrap(text,contentW-16,size)
-      const hh=lines.length*(size+3)+14+(title?13:0)
+      const titleH = title ? 13 : 0
+      const bodyH = lines.length * (size + 3)
+      const innerPadding = 8
+      const hh = titleH + bodyH + innerPadding * 2 + 6
       if(st.y-hh<margin+26)this.newPage()
       this.box(margin,st.y-hh,contentW,hh)
-      let ty=st.y-hh+8
-      if(title){this.abs(title,margin+8,ty,{size,bold:true});ty-=13}
+      let ty=st.y-innerPadding
+      if(title){this.abs(title,margin+8,ty,{size,bold:true});ty-=titleH}
       for(const l of lines){this.abs(l,margin+8,ty,{size});ty-=size+3}
-      st.y-=hh+14
+      st.y-=hh+6
       return st.y
     }
   }
