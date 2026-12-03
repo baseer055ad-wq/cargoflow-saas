@@ -12,16 +12,30 @@ let db=load(),page='dashboard',editId=null,docType='commercial',lines=[{descript
 const API = {
   base: '/api',
   async req(path, options={}) {
-    const res = await fetch(this.base + path, {
-      ...options,
-      headers: { 'Content-Type': 'application/json', ...(options.headers||{}) },
-      credentials: 'include',
-    });
+    let res;
+    try {
+      res = await fetch(this.base + path, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers||{}) },
+        credentials: 'include',
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw new Error('Request timed out — connection too slow');
+      throw new Error('Network unavailable — your changes are kept safely on this device');
+    }
     if (res.status === 401) { window.location.href = '/login'; return null; }
-    return res.json();
+    let json;
+    try { json = await res.json(); }
+    catch { throw new Error(`Server error (HTTP ${res.status})`); }
+    if (json && typeof json === 'object') {
+      json.__status = res.status;
+      const ra = Number(res.headers.get('retry-after'));
+      if (ra > 0) json.__retryAfter = ra;
+    }
+    return json;
   },
   async get(path) { return this.req(path, { method: 'GET' }); },
-  async post(path, data) { return this.req(path, { method: 'POST', body: JSON.stringify(data) }); },
+  async post(path, data, options={}) { return this.req(path, { method: 'POST', body: JSON.stringify(data), ...options }); },
   async patch(path, data) { return this.req(path, { method: 'PATCH', body: JSON.stringify(data) }); },
   async delete(path) { return this.req(path, { method: 'DELETE' }); },
 };
@@ -55,18 +69,179 @@ const ProductAPI = {
 
 // ===== Auto-save / load =====
 async function loadWorkspace() {
-  const res = await API.get('/workspace');
-  if (res?.ok && res.data) {
-    const data = res.data;
-    db = { ...structuredClone(starter), ...data };
-    return db;
+  try {
+    const res = await API.get('/workspace');
+    if (res?.ok && res.data) {
+      const data = res.data;
+      db = { ...structuredClone(starter), ...data };
+      syncState.cloudLoaded = true; // cloud copy confirmed — safe to baseline dirty tracking
+      return db;
+    }
+  } catch {
+    // Offline or server error at startup — continue with the local cache below
   }
+  syncState.cloudLoaded = false;
   return load(); // fallback to localStorage
 }
 
+// ===== Cloud sync state (single-flight, debounced, retry with backoff) =====
+const syncState = {
+  dirty: false,           // local changes since last successful save
+  saving: false,          // save in flight
+  queued: false,          // a new change arrived while saving
+  lastSavedVersion: null, // JSON string of db at last successful save
+  retryCount: 0,          // consecutive failures
+  saveTimer: null,        // debounce timer
+  statusEl: null,         // #netStatus element for Saving/Saved/Failed/Offline
+};
+
+function updateSyncStatus() {
+  const el = syncState.statusEl || document.getElementById('netStatus');
+  if (!el) return;
+  if (!navigator.onLine) {
+    el.classList.add('offline');
+    el.innerHTML = `<span class="dot"></span> Offline — changes kept on this device`;
+    return;
+  }
+  el.classList.remove('offline');
+  if (syncState.saving) {
+    el.innerHTML = `<span class="dot"></span> Saving to cloud…`;
+  } else if (syncState.dirty) {
+    el.innerHTML = `<span class="dot" style="background:${syncState.lastError?'#c0392b':'#e67e22'}"></span> ${syncState.lastError?'Save failed — retrying…':'Pending save…'}`;
+  } else {
+    el.innerHTML = `<span class="dot" style="background:#27ae60"></span> Saved to cloud`;
+  }
+}
+
+// Deep equality check for dirty tracking (fast path: JSON string compare)
+function hasUnsavedChanges() {
+  try {
+    const current = JSON.stringify(db);
+    return current !== syncState.lastSavedVersion;
+  } catch {
+    return true; // if serialization fails, assume dirty
+  }
+}
+
+function markDirty() {
+  persist(); // write the local cache immediately so nothing can be lost
+  if (syncState.dirty && (syncState.saveTimer || syncState.saving)) return; // save already scheduled or in flight
+  syncState.dirty = true;
+  updateSyncStatus();
+  if (!syncState.saving && !syncState.saveTimer) scheduleSave();
+}
+
+function scheduleSave() {
+  // Debounce: batch changes, save at most ~1/1.2s under continuous editing
+  if (syncState.saveTimer) clearTimeout(syncState.saveTimer);
+  syncState.saveTimer = setTimeout(doSaveWorkspace, 1200);
+}
+
+async function doSaveWorkspace() {
+  syncState.saveTimer = null;
+
+  // One save in flight at a time; the success path re-checks for newer changes
+  if (syncState.saving) return;
+
+  // Nothing actually changed since the last confirmed server save? Skip (no request).
+  if (!hasUnsavedChanges()) {
+    syncState.dirty = false;
+    updateSyncStatus();
+    return;
+  }
+
+  // Offline: keep changes queued locally; the 'online' event reschedules the save
+  if (!navigator.onLine) {
+    updateSyncStatus();
+    return;
+  }
+
+  syncState.saving = true;
+  updateSyncStatus();
+
+  const versionBeforeSave = JSON.stringify(db); // snapshot: what this request contains
+
+  // Abort a hung request so one slow save can never block later saves forever
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => ctrl.abort(), 30000);
+
+  let res;
+  try {
+    res = await API.post('/workspace', { data: db }, { signal: ctrl.signal });
+    clearTimeout(abortTimer);
+
+    if (res?.ok) {
+      // Server confirmed persistence before we show "Saved to cloud"
+      syncState.lastSavedVersion = versionBeforeSave;
+      syncState.retryCount = 0;
+      syncState.lastError = null;
+      syncState.saving = false;
+      // Clear the dirty flag: everything up to versionBeforeSave is
+      // server-confirmed. Edits that arrived while this save was in flight
+      // keep dirty=true and queue a follow-up save.
+      syncState.dirty = hasUnsavedChanges();
+      updateSyncStatus();
+      if (syncState.dirty) scheduleSave();
+      return;
+    }
+
+    throw new Error(res?.error || (res?.__status ? `HTTP ${res.__status}` : 'Save failed'));
+  } catch (err) {
+    clearTimeout(abortTimer);
+    // Failure: keep every local change; retry transient errors with bounded backoff
+    syncState.saving = false;
+    syncState.dirty = true;
+
+    const msg = String(err?.message || err);
+    const isRateLimited = msg.includes('429') || msg.includes('Too many saves') || res?.__status === 429;
+    // Permanent conditions — retrying now cannot succeed (subscription lapsed,
+    // account suspended, payload too large). Keep changes queued locally and
+    // wait for the next real change or page load instead of hammering the API.
+    const isPermanent = res?.__status === 402 || res?.__status === 403 || res?.__status === 413;
+    syncState.lastError = msg;
+    const retryAfter = Number(res?.__retryAfter); // seconds, from the server's Retry-After header
+    const baseDelay = retryAfter > 0 ? retryAfter * 1000 : isRateLimited ? 5000 : 2000;
+    const delay = Math.min(baseDelay * Math.pow(2, Math.min(syncState.retryCount, 4)), 30000); // cap 30s
+    syncState.retryCount++;
+
+    updateSyncStatus();
+    if (syncState.retryCount === 1) toast(`Cloud save failed: ${msg} Retrying — your changes are safe on this device.`);
+
+    if (!isPermanent) {
+      setTimeout(() => {
+        if (syncState.dirty && !syncState.saving) doSaveWorkspace();
+      }, delay);
+    }
+  }
+}
+
 async function saveWorkspace() {
-  await API.post('/workspace', { data: db });
-  persist(); // keep localStorage as offline cache
+  // Explicit save path — run immediately, bypass the debounce
+  if (syncState.saveTimer) {
+    clearTimeout(syncState.saveTimer);
+    syncState.saveTimer = null;
+  }
+  await doSaveWorkspace();
+}
+
+// Initialize sync status element
+function initSyncStatus() {
+  syncState.statusEl = document.getElementById('netStatus');
+  updateSyncStatus();
+  // Expose for debugging
+  globalThis.__CF_SYNC__ = syncState;
+}
+
+// Keep localStorage as offline cache (called after successful cloud save)
+function persist() {
+  let ok = true;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(db));
+  } catch {
+    toast('Local storage is full or blocked. Export a backup now.');
+    ok = false;
+  }
+  return ok;
 }
 
 // ===== Sync helpers =====
@@ -311,7 +486,6 @@ function promptDuplicateProduct(existing, incoming) {
 const DOCS={commercial:{title:'Commercial Invoice',prefix:'CI',subtitle:'Final goods invoice'},proforma:{title:'Proforma Invoice',prefix:'PI',subtitle:'Quotation / pre-shipment invoice'},packing:{title:'Packing List',prefix:'PL',subtitle:'Package and weight details'},bl:{title:'Bill of Lading',prefix:'BL',subtitle:'Preparation worksheet — not a carrier-issued BL'},gd:{title:'Goods Declaration',prefix:'GD',subtitle:'Pakistan customs preparation worksheet'},do:{title:'Delivery Order',prefix:'DO',subtitle:'Delivery instructions / preparation worksheet'},booking:{title:'Booking / Shipping Instructions',prefix:'SI',subtitle:'Vessel booking details'},origin:{title:'Certificate of Origin Worksheet',prefix:'CO',subtitle:'Reference only — not an issued certificate'}};
 const CURRENCIES=['USD','PKR','AED','SAR','EUR','GBP','CNY','JPY','CAD','AUD','SGD','TRY','CHF','INR'];
 function load(){try{let x=JSON.parse(localStorage.getItem(KEY));return x&&typeof x==='object'?{...structuredClone(starter),...x}:structuredClone(starter)}catch{return structuredClone(starter)}}
-function persist(){let ok=true;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{toast('Local storage is full or blocked. Export a backup now.');ok=false}if (persist.debounce) clearTimeout(persist.debounce);persist.debounce = setTimeout(saveWorkspace, 800);return ok;}
 function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))}
 const money=(n,c='USD')=>`${c} ${Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const N=v=>Number(v)||0; const $=(q,el=document)=>el.querySelector(q);
@@ -340,7 +514,7 @@ function shipments(){return `${title('Shipments','Link documents and parties to 
 function shipmentsOpts(cur=''){return [['','— Optional: choose shipment —'],...db.shipments.map(s=>[s.id,(s.ref||'Shipment')+' · '+(s.vessel||'No vessel')])]}
 function shipmentForm(){let s=db.shipments.find(x=>x.id===editId)||{};return `${title(s.id?'Edit shipment':'Create shipment','Keep vessel, ports, ETD, ETA and container details together.',button('← Back','goShipments','outline'))}<form class="card form-panel" id="shipmentForm"><div class="form-grid three">${field('Shipment reference *','ref',s.ref||'SHIP-'+String(db.shipments.length+1).padStart(4,'0'),'text','required')}${sel('Status','status',['Planning','Booked','In transit','Arrived','Cleared','Delivered'],s.status||'Planning')}${field('BL / booking number','blNo',s.blNo)}${sel('Shipper','shipper',partySelectOptions(),s.shipper)}${sel('Consignee','consignee',partySelectOptions(),s.consignee)}${sel('Notify party','notify',partySelectOptions(),s.notify)}${field('Vessel name','vessel',s.vessel)}${field('Voyage number','voyage',s.voyage)}${field('Shipping line / agent','shippingLine',s.shippingLine)}${field('Port of loading (POL)','pol',s.pol)}${field('Port of discharge (POD)','pod',s.pod)}${field('Place of delivery','delivery',s.delivery)}${field('ETD','etd',s.etd,'date')}${field('ETA','eta',s.eta,'date')}${field('Booking date','bookingDate',s.bookingDate,'date')}${field('Container number(s)','container',s.container)}${field('Seal number(s)','seal',s.seal)}${sel('Container type','containerType',['20GP','40GP','40HC','20RF','40RF','LCL','Breakbulk','Other'],s.containerType||'20GP')}${field('Gross weight (KG)','grossWeight',s.grossWeight,'number','min="0" step="0.001"')}${field('Net weight (KG)','netWeight',s.netWeight,'number','min="0" step="0.001"')}${field('Packages','packages',s.packages,'number','min="0"')}${area('Goods description','goods',s.goods,'span3')}${area('Additional notes','notes',s.notes,'span3')}</div><div class="form-actions">${button('Save shipment','saveShipment')}${button('Cancel','goShipments','outline')}</div></form>`}
 function documents(){return `${title('Documents','Create, save, duplicate and print shipment documents.',button('＋ New document','newDoc','primary','data-type="commercial"'))}<div class="module-grid" style="margin-bottom:22px">${Object.entries(DOCS).map(([k,d])=>`<button class="module" data-act="newDoc" data-type="${k}" style="min-height:132px"><div class="module-icon" style="height:42px;width:42px">▤</div><h3 style="margin-top:13px">${d.title}</h3><p>${d.subtitle}</p></button>`).join('')}</div>${card('Saved documents',db.documents.length?tableDocs(db.documents.slice().reverse()):empty('No documents saved','Select a document above to begin.'))}`}
-function tableDocs(arr){return `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Customer</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>`<tr><td><span class="chip blue">${esc(DOCS[d.type]?.title||d.type)}</span></td><td><b>${esc(d.number)}</b></td><td>${esc(d.date||'—')}</td><td>${esc(partyName(d.consignee)||d.manualConsignee||'—')}</td><td>${d.type==='commercial'||d.type==='proforma'?money((d.lines||[]).reduce((t,l)=>t+N(l.qty)*N(l.unitPrice),0),d.currency):'—'}</td><td>${button('Open','editDoc','outline sm',`data-id="${d.id}"`)} ${button('Print','printDoc','ghost sm',`data-id="${d.id}"`)} ${button('Copy','duplicateDoc','outline sm',`data-id="${d.id}"`)} ${button('Delete','deleteDoc','danger sm',`data-id="${d.id}"`)}</td></tr>`).join('')}</tbody></table></div>`}
+function tableDocs(arr){return `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Customer</th><th>Amount</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>`<tr><td><span class="chip blue">${esc(DOCS[d.type]?.title||d.type)}</span></td><td><b>${esc(d.number)}</b></td><td>${esc(d.date||'—')}</td><td>${esc(partyName(d.consignee)||d.manualConsignee||'—')}</td><td>${d.type==='commercial'||d.type==='proforma'?money((d.lines||[]).reduce((t,l)=>t+N(l.qty)*N(l.unitPrice),0),d.currency):'—'}</td><td>${button('Open','editDoc','outline sm',`data-id="${d.id}"`)} ${button('Print','printDoc','ghost sm',`data-id="${d.id}"`)} ${button('PDF','pdfDoc','outline sm',`data-id="${d.id}"`)} ${button('Excel','excelDoc','outline sm',`data-id="${d.id}"`)} ${button('Copy','duplicateDoc','outline sm',`data-id="${d.id}"`)} ${button('Delete','deleteDoc','danger sm',`data-id="${d.id}"`)}</td></tr>`).join('')}</tbody></table></div>`}
 function partyName(pid){return db.parties.find(x=>x.id===pid)?.name||''}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function docForm(){let d=db.documents.find(x=>x.id===editId)||{};let type=d.type||docType;let ish=['commercial','proforma'].includes(type),hasItems=['commercial','proforma','packing','bl','gd','origin'].includes(type);let sf=db.shipments.find(x=>x.id===sourceShipment)||null;let v=(k,f='')=>d[k]??sf?.[k]??f;let cur=v('currency','USD');let currItems=lines.length?lines:[{description:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0}];LINE_MEAS=['packing','do','origin'].includes(type);
@@ -524,7 +698,40 @@ function docMarkup(d) {
 }
 function paperCSS(){return `body{font-family:Arial,sans-serif;color:#000;margin:20px} .paper{max-width:980px;margin:auto;border:1px solid #000;padding:22px;font-size:11.5px} .paper-head{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:14px;margin-bottom:14px} .paper-head h1{font-size:22px;margin:0 0 4px;color:#117dd2;text-align:right} .paper-head h1 span{display:block;font-size:13px;color:#000;font-weight:normal} .paper-head .logo{font-weight:800;font-size:15px;color:#117dd2} .party-row{display:flex;gap:16px;margin-bottom:14px} .party-col{flex:1;border:1px solid #000;padding:8px} .party-title{font-weight:bold;font-size:11px;margin-bottom:6px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .party-field{display:flex;justify-content:space-between;margin-bottom:3px} .party-label{font-weight:bold;width:45%} .party-val{border-bottom:1px solid #999;min-width:110px;padding-bottom:1px} table.items{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:10.5px} table.items th,table.items td{border:1px solid #000;padding:4px 6px;text-align:left} table.items th{background:#eef;font-weight:bold;text-align:center} table.items td.center{text-align:center} table.items td.right{text-align:right} .totals-block{float:right;width:220px;border:1px solid #000;margin:0 0 14px 14px} .totals-block .lbl{font-weight:bold;font-size:11px;margin-bottom:4px;text-align:center} .totals-block .row{display:flex;justify-content:space-between;margin-bottom:2px;font-size:10px} .totals-block .grand{background:#117dd2;color:#fff;font-weight:bold;margin-top:5px;padding-top:3px;border-top:2px solid #000} .declaration{border:1px solid #000;padding:8px;font-size:10px;line-height:1.4;margin-bottom:14px} .signatures{display:flex;gap:16px;margin-top:20px} .sig-col{flex:1;border-top:1px solid #000;padding-top:6px} .sig-line{border-top:1px solid #000;margin-top:34px;padding-top:3px;font-size:10px} .calc-display{background:#f8f9fa;border:1px solid #ddd;padding:10px;margin:10px 0;font-size:11px} .calc-display .warn{color:#c62828;font-weight:bold} .signature-stamp-box{border:2px solid #000;margin-top:15px;padding:12px} .signature-stamp-box .inner{display:flex;gap:20px} .signature-stamp-box .col{flex:1} .signature-stamp-box .label{font-weight:bold;font-size:11px;margin-bottom:8px;text-align:center;border-bottom:1px solid #000;padding-bottom:4px} .signature-stamp-box .line{height:50px;border-top:1px solid #000;margin-top:30px;font-size:10px;text-align:center} .page-footer{font-size:9px;color:#555;margin-top:20px;text-align:center;border-top:1px solid #ccc;padding-top:8px} .paper-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #000;margin:20px 0}.part{padding:12px;border-right:1px solid #000;min-height:120px;font-size:11px}.part:last-child{border:0}.part b{display:block;color:#000;margin-bottom:8px}.paper-summary{width:100%;border-collapse:collapse;margin:15px 0;font-size:11px}.paper-summary th,.paper-summary td{border:1px solid #000;text-align:left;padding:7px;width:28%}.paper-summary td{width:72%}.paper-summary th{background:#f3f8fa}.paper-items{width:100%;border-collapse:collapse;margin-top:22px;font-size:10px}.paper-items th,.paper-items td{border:1px solid #000;padding:8px;text-align:left}.paper-items th{background:#eef}.paper-total{text-align:right;margin:15px 0;font-weight:bold;font-size:16px;color:#000}.paper-bottom{display:flex;justify-content:space-between;margin-top:45px}.paper-footer{font-size:9px;color:#81919b;text-align:center;border-top:1px solid #ccc;margin-top:40px;padding-top:12px} @media print{body{margin:0}.paper{border:none;box-shadow:none}.party-col,.items,.totals-block,.declaration,.signatures,.paper-parts,.paper-items,.paper-summary{break-inside:avoid}}`}
 function download(filename,content,mime='text/plain'){let b=new Blob([content],{type:mime}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
-function printDocument(d){let w=window.open('','_blank');if(!w){toast('Please allow pop-ups, then try printing again.');return}w.document.open();w.document.write(`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
+function printDocument(d){
+  const html=`<!doctype html><html><head><title>${esc(d.number)}</title><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`
+  let w=null
+  try{w=window.open('','_blank')}catch{}
+  if(w){
+    try{
+      w.document.open();w.document.write(html+'<scr'+'ipt>window.onload=()=>{setTimeout(()=>window.print(),150)}<\/scr'+'ipt>');w.document.close();w.focus()
+      return
+    }catch{
+      try{w.close()}catch{}
+    }
+  }
+  // Pop-up blocked or failed: print through a hidden iframe in this page —
+  // no pop-up permission required.
+  toast('Pop-up blocked — opening the print dialog on this page instead.')
+  printViaIframe(html)
+}
+function printViaIframe(html){
+  try{
+    document.getElementById('cfPrintFrame')?.remove()
+    const f=document.createElement('iframe')
+    f.id='cfPrintFrame'
+    f.setAttribute('aria-hidden','true')
+    f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0'
+    document.body.appendChild(f)
+    const go=()=>{setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch{toast('Print failed — please allow pop-ups and try again.')}setTimeout(()=>f.remove(),60000)},150)}
+    const doc=f.contentDocument||f.contentWindow?.document
+    if(!doc){toast('Unable to open the print dialog. Please allow pop-ups and try again.');return}
+    doc.open();doc.write(html);doc.close()
+    if(doc.readyState==='complete')go();else f.onload=go
+  }catch{
+    toast('Unable to open the print dialog. Please allow pop-ups and try again.')
+  }
+}
 function wordDocument(d){download((d.number||'document').replace(/[^a-zA-Z0-9_-]/g,'_')+'.doc',`<html><head><meta charset="utf-8"><style>${paperCSS()}</style></head><body>${docMarkup(d)}</body></html>`,'application/msword')}
 
 // ===== Custom Styled XLSX Generator (professional formatting, no SheetJS Pro required) =====
@@ -1641,11 +1848,19 @@ function pdfMakeKit(pdf,page,font,fontBold,rgb,pw,ph,margin){
     signatureStampBox({leftLabel='AUTHORIZED SIGNATURE',rightLabel='COMPANY STAMP',height=80}={}){
       const contentW=pw-2*margin
       const colW=contentW/2
-      if(st.y-height<margin+26)this.newPage()
+      let h=height
+      // Keep the signature block on the current page whenever it can fit with a
+      // modest height reduction (min 54pt). Only start a new page when there is
+      // genuinely no room left.
+      if(st.y-h<margin+26){
+        const avail=st.y-(margin+26)
+        if(avail>=54)h=Math.min(height,Math.max(54,avail))
+        else this.newPage()
+      }
       const y0=st.y
-      const boxY=y0-height
+      const boxY=y0-h
       // Outer border
-      this.box(margin,boxY,contentW,height,{line:INK,lw:1.5})
+      this.box(margin,boxY,contentW,h,{line:INK,lw:1.5})
       // Vertical divider
       this.hline(margin+colW,margin+colW,y0,{color:INK,lw:1})
       // Left column
@@ -3018,14 +3233,14 @@ function freight(){return `${title('Freight & landed cost calculator','Calculate
 function freightCalc(f){let base=N(f.goodsValue),ship=N(f.ocean)+N(f.inland)+N(f.local)+N(f.insurance)+N(f.other),duty=base*N(f.dutyPct)/100,tax=(base+ship+duty)*N(f.taxPct)/100,total=base+ship+duty+tax,rate=f.costCurrency===f.reportCurrency?1:N(f.fxRate),converted=total*rate,unit=N(f.qty)>0?converted/N(f.qty):0,margin=N(f.margin);let at=m=>m>0&&m<100?unit/(1-m/100):0;let scenarios=[10,20,30,margin].filter((m,i,a)=>m>0&&a.indexOf(m)===i).sort((a,b)=>a-b);return {base,ship,duty,tax,total,rate,converted,unit,margin,scenarios,at,selling:at(margin),volume:N(f.volume),chargeWeight:N(f.chargeWeight),shipRef:f.calcShipment?(db.shipments.find(x=>x.id===f.calcShipment)||{}).ref:''}}
 function calculateFreight(){let form=$('#freightForm');if(!form)return;let f=formData(form),r=freightCalc(f);$('#freightResult').innerHTML=`<h3>Estimated landed cost</h3><div class="rates-number">${money(r.converted,f.reportCurrency)}</div><div class="split-note">Estimated conversion at ${r.rate.toFixed(6)} ${f.reportCurrency} per ${f.costCurrency}${r.shipRef?' · Linked shipment: <b>'+esc(r.shipRef)+'</b>':''}</div><hr class="sep"><div class="totalrow"><span>Goods value</span><b>${money(r.base,f.costCurrency)}</b></div><div class="totalrow"><span>Freight & other costs</span><b>${money(r.ship,f.costCurrency)}</b></div><div class="totalrow"><span>Estimated duty</span><b>${money(r.duty,f.costCurrency)}</b></div><div class="totalrow"><span>Illustrative tax</span><b>${money(r.tax,f.costCurrency)}</b></div>${r.volume>0?`<div class="totalrow"><span>Cargo volume</span><b>${r.volume.toLocaleString()} m³</b></div>`:''}${r.chargeWeight>0?`<div class="totalrow"><span>Chargeable weight</span><b>${r.chargeWeight.toLocaleString()} kg</b></div>`:''}<hr class="sep"><div class="totalrow"><span>Landed cost per unit</span><b>${money(r.unit,f.reportCurrency)}</b></div><div class="totalrow"><span>Selling price per unit at ${r.margin}% gross margin</span><b>${money(r.selling,f.reportCurrency)}</b></div><h3 style="margin-top:14px">Margin scenarios</h3><div class="table-wrap"><table class="table"><thead><tr><th>Gross margin</th><th>Selling price / unit</th><th>Revenue on ${N(f.qty).toLocaleString()} units</th><th>Profit / unit</th></tr></thead><tbody>${r.scenarios.map(m=>`<tr><td><b>${m}%</b>${m===r.margin?' <span class="chip">target</span>':''}</td><td>${money(r.at(m),f.reportCurrency)}</td><td>${money(r.at(m)*N(f.qty),f.reportCurrency)}</td><td>${money(r.at(m)-r.unit,f.reportCurrency)}</td></tr>`).join('')}</tbody></table></div><p class="soft">Gross margin = (selling price − cost) ÷ selling price.</p>`}
 function currency(){return `${title('Exchange rates','Latest published reference rates from the Frankfurter API.',button('Refresh rate','getRate'))}<div class="two-col"><section class="card"><h3>Currency converter</h3><p class="soft">Select a currency pair. An online lookup is attempted automatically, or you can use a saved/manual rate.</p><div class="form-grid">${currencySel('fromCur','USD','From')}${currencySel('toCur','PKR','To')}${field('Amount','fxAmount',1000,'number','min="0" step="0.01"')}${field('Manual rate override (optional)','manualRate','','number','step="any" min="0"')}</div><div class="form-actions">${button('Refresh online rate','getRate')}${button('Use entered rate','manualFx','outline')}${button('Export PDF','exportFxPdf','outline')}${button('Export Excel','exportFxExcel','outline')}</div></section><div class="stack"><div class="card"><div class="callout-label">Conversion result</div><div class="rates-number" id="fxValue">—</div><div class="muted" id="fxMeta">Choose a currency pair to begin.</div><hr class="sep"><div class="soft" id="fxSource">Reference rates may not change throughout the trading day. Banks and customs may quote different values.</div></div><div class="hint">Offline: the latest successfully saved rate is used when available. The rate date and source are always shown. Refresh may be unavailable during weekends or holidays.</div></div></div>${fxMatrixMarkup()}</div>`}
-async function getRate(base,quote){if(base===quote)return {base,quote,rate:1,date:today(),source:'Same currency'};let key=base+'-'+quote;try{let ctrl=new AbortController, timer=setTimeout(()=>ctrl.abort(),9000);let res;try{res=await fetch(`https://api.frankfurter.dev/v2/rate/${encodeURIComponent(base)}/${encodeURIComponent(quote)}`,{signal:ctrl.signal,cache:'no-store'})}finally{clearTimeout(timer)}if(!res.ok)throw Error(`No reference rate for ${base}/${quote} (HTTP ${res.status})`);let data=await res.json();if(!(N(data.rate)>0))throw Error('Rate unavailable');let r={base,quote,rate:N(data.rate),date:data.date||today(),source:'Frankfurter reference rate'};db.rates[key]=r;persist();return r}catch(err){let cached=db.rates[key];if(cached)return {...cached,source:'Saved offline rate · '+cached.source,offline:true};throw err}}
+async function getRate(base,quote){if(base===quote)return {base,quote,rate:1,date:today(),source:'Same currency'};let key=base+'-'+quote;try{let ctrl=new AbortController, timer=setTimeout(()=>ctrl.abort(),9000);let res;try{res=await fetch(`https://api.frankfurter.dev/v2/rate/${encodeURIComponent(base)}/${encodeURIComponent(quote)}`,{signal:ctrl.signal,cache:'no-store'})}finally{clearTimeout(timer)}if(!res.ok)throw Error(`No reference rate for ${base}/${quote} (HTTP ${res.status})`);let data=await res.json();if(!(N(data.rate)>0))throw Error('Rate unavailable');let r={base,quote,rate:N(data.rate),date:data.date||today(),source:'Frankfurter reference rate'};db.rates[key]=r;markDirty();return r}catch(err){let cached=db.rates[key];if(cached)return {...cached,source:'Saved offline rate · '+cached.source,offline:true};throw err}}
 let fxNow=null;
-async function doFx(useManual=false){let from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value),manual=N($('#f_manualRate')?.value);$('#fxMeta').textContent='Checking latest available rate…';try{let r;if(useManual){if(!(manual>0))return toast('Enter a positive manual exchange rate.');r={base:from,quote:to,rate:manual,date:today(),source:'Manual user entry'};db.rates[from+'-'+to]=r;persist()}else r=await getRate(from,to);fxNow=r;updateFxUI()}catch(e){$('#fxValue').textContent='Rate unavailable';$('#fxMeta').textContent=e.message+' · Enter a manual rate if needed.'}}
+async function doFx(useManual=false){let from=$('#f_fromCur')?.value||'USD',to=$('#f_toCur')?.value||'PKR',amount=N($('#f_fxAmount')?.value),manual=N($('#f_manualRate')?.value);$('#fxMeta').textContent='Checking latest available rate…';try{let r;if(useManual){if(!(manual>0))return toast('Enter a positive manual exchange rate.');r={base:from,quote:to,rate:manual,date:today(),source:'Manual user entry'};db.rates[from+'-'+to]=r;markDirty()}else r=await getRate(from,to);fxNow=r;updateFxUI()}catch(e){$('#fxValue').textContent='Rate unavailable';$('#fxMeta').textContent=e.message+' · Enter a manual rate if needed.'}}
 function updateFxUI(){if(!$('#fxValue'))return;let from=$('#f_fromCur').value,to=$('#f_toCur').value,amount=N($('#f_fxAmount').value);let r=fxNow?.base===from&&fxNow?.quote===to?fxNow:db.rates[from+'-'+to];$('#fxValue').textContent=r?money(amount*r.rate,to):'—';$('#fxMeta').textContent=r?`1 ${from} = ${r.rate.toFixed(6)} ${to} · Rate date: ${r.date}`:'No saved rate for this pair';$('#fxSource').textContent=r?`Source: ${r.source}${r.offline?' · Offline fallback':''}. Not a bank quote.`:'Connect to the internet and refresh, or enter your own rate.'}
 function settings(){let c=db.company;return `${title('Company settings & backup','Customize document headers and keep a safe copy of your work.')}
 <div class="two-col"><div class="card"><h3>Your company</h3><p class="soft">These details appear on printed and exported documents.</p><form id="companyForm"><div class="form-grid">${field('Company name','name',c.name,'text','required')}${field('Default currency','currency',c.currency)}${area('Company address','address',c.address,'span2')}${field('Email','email',c.email,'email')}${field('Phone','phone',c.phone)}${field('NTN','ntn',c.ntn)}${field('STRN','strn',c.strn)}</div><div class="form-actions">${button('Save company details','saveCompany')}</div></form></div><div class="stack"><div class="card"><h3>Backup your data</h3><p class="soft">Download your complete records as one JSON backup file. Import it later on any device signed in to your account to restore your records.</p><div class="form-actions">${button('Download backup JSON','exportBackup')}${button('Export parties CSV','exportParties','outline')}</div><hr class="sep"><div class="upload-field"><label for="importFile"><b>Restore from a backup</b></label><p class="soft">Restoring replaces the current local data. Export a backup first.</p><input id="importFile" type="file" accept=".json,application/json"></div></div><div class="hint warning"><b>Your data is private:</b> your workspace is linked to your CargoFlow account and protected by database access rules. Only you and authorised administrators (for payment verification and support) can access it. Avoid entering confidential documents on shared computers.</div><div class="card"><h3>Clear workspace data</h3><p class="soft">Permanently removes the records saved to your CargoFlow account.</p>${button('Clear all records','resetAll','danger')}</div></div></div>`}
 function csvExport(){let cols=['name','role','address','city','country','contact','phone','email','tax','notes'];let rows=[cols.join(','),...db.parties.map(p=>cols.map(c=>'"'+String(p[c]||'').replaceAll('"','""')+'"').join(','))];download('cargoflow-parties.csv','\ufeff'+rows.join('\r\n'),'text/csv;charset=utf-8')}
-function saveRecord(kind,form,pid){let val=formData(form);let old=db[kind].find(x=>x.id===pid);let rec={...old,...val,id:pid||id(),updated:new Date().toISOString()};if(old){db[kind][db[kind].findIndex(x=>x.id===pid)]=rec}else db[kind].push(rec);persist();toast('Saved successfully');return rec}
+function saveRecord(kind,form,pid){let val=formData(form);let old=db[kind].find(x=>x.id===pid);let rec={...old,...val,id:pid||id(),updated:new Date().toISOString()};if(old){db[kind][db[kind].findIndex(x=>x.id===pid)]=rec}else db[kind].push(rec);markDirty();toast('Saved successfully');return rec}
 function getDocInput(){let form=$('#docForm');return {...formData(form),lines:$('#lineRows')?readLines():[]}}
 async function saveDoc(mode){
   let f=$('#docForm');
@@ -3060,8 +3275,7 @@ async function saveDoc(mode){
   await autoSaveProductsFromDocument(data);
   let exists=db.documents.find(x=>x.id===editId),rec={...exists,...data,id:exists?.id||id(),updated:new Date().toISOString()};
   if(exists)db.documents[db.documents.findIndex(x=>x.id===editId)]=rec;else{db.documents.push(rec);db.counter++}
-  persist();
-  await saveWorkspace();
+  markDirty();
   toast('Document saved');
   editId=rec.id;
   if(mode==='pdf')exportPDF(rec);
@@ -3081,30 +3295,53 @@ const cloudAct = {
   async pushProducts() { toast('Pushing products to cloud…'); for (const p of db.products) { if (p.id.startsWith('id')) { await ProductAPI.create(p); } } await syncProducts(); render(); toast('Products pushed to cloud'); },
   async toggleFavParty(btn) { const id=btn.dataset.id; const p=db.parties.find(x=>x.id===id); if(!p)return; p.is_favorite=!p.is_favorite; await PartyAPI.update(id, { is_favorite: p.is_favorite }); render(); },
   async toggleFavProduct(btn) { const id=btn.dataset.id; const p=db.products.find(x=>x.id===id); if(!p)return; p.is_favorite=!p.is_favorite; await ProductAPI.update(id, { is_favorite: p.is_favorite }); render(); },
-  async deletePartyConfirm(btn) { if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return; await PartyAPI.delete(btn.dataset.id); db.parties=db.parties.filter(p=>p.id!==btn.dataset.id); persist(); render(); },
-  async deleteProductConfirm(btn) { if(!modalConfirm('Delete this product?'))return; await ProductAPI.delete(btn.dataset.id); db.products=db.products.filter(p=>p.id!==btn.dataset.id); persist(); render(); },
+  async deletePartyConfirm(btn) { if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return; await PartyAPI.delete(btn.dataset.id); db.parties=db.parties.filter(p=>p.id!==btn.dataset.id); markDirty(); render(); },
+  async deleteProductConfirm(btn) { if(!modalConfirm('Delete this product?'))return; await ProductAPI.delete(btn.dataset.id); db.products=db.products.filter(p=>p.id!==btn.dataset.id); markDirty(); render(); },
 };
 
 // Define act first, then merge cloud actions
-const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);persist();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);persist();render()},async saveParty(){if(!$('#partyForm').reportValidity())return;const form=$('#partyForm');const val=formData(form);if(editId){await PartyAPI.update(editId, val);}else{const res=await PartyAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncParties();switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);persist();render()},async saveProduct(){if(!$('#productForm').reportValidity())return;const form=$('#productForm');const val=formData(form);if(editId){await ProductAPI.update(editId, val);}else{const res=await ProductAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncProducts();switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);persist();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);persist();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},savePdfDoc(){saveDoc('pdf')},saveExcelDoc(){saveDoc('excel')},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},pdfDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportPDF(d)},excelDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportExcel(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));persist();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},exportFreightPdf(){exportFreightPdf()},exportFreightExcel(){exportFreightExcel()},exportFxPdf(){exportFxPdf()},exportFxExcel(){exportFxExcel()},exportFxMatrixPdf(){exportFxMatrixPdf()},exportFxMatrixExcel(){exportFxMatrixExcel()},async fxMatrixFetch(){toast('Fetching matrix rates…');let pairs=[];FX_MATRIX_BASES.forEach(b=>FX_MATRIX_QUOTES.forEach(q=>{if(b!==q)pairs.push([b,q])}));let ok=0;for(const [b,q] of pairs){try{await getRate(b,q);ok++}catch(e){}}toast('Matrix updated: '+ok+' of '+pairs.length+' pairs saved');render()},exportProductsPdf(){exportProductsPdf()},exportProductsExcel(){exportProductsExcel()},exportPartiesPdf(){exportPartiesPdf()},exportPartiesExcel(){exportPartiesExcel()},exportShipmentsPdf(){exportShipmentsPdf()},exportShipmentsExcel(){exportShipmentsExcel()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
+const act={newShipment(){editId=null;page='shipmentForm';render()},goShipments(){switchPage('shipments')},editShipment(btn){editId=btn.dataset.id;page='shipmentForm';render()},deleteShipment(btn){if(!modalConfirm('Delete this shipment? Existing documents will remain.'))return;db.shipments=db.shipments.filter(s=>s.id!==btn.dataset.id);markDirty();render()},shipToDoc(btn){initDoc('commercial',btn.dataset.id)},saveShipment(){if(!$('#shipmentForm').reportValidity())return;saveRecord('shipments',$('#shipmentForm'),editId);switchPage('shipments')},newParty(){editId=null;page='partyForm';render()},editParty(btn){editId=btn.dataset.id;page='partyForm';render()},deleteParty(btn){if(!modalConfirm('Delete this party? Existing documents may no longer show its saved details.'))return;db.parties=db.parties.filter(p=>p.id!==btn.dataset.id);markDirty();render()},async saveParty(){if(!$('#partyForm').reportValidity())return;const form=$('#partyForm');const val=formData(form);if(editId){await PartyAPI.update(editId, val);}else{const res=await PartyAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncParties();switchPage('parties')},goParties(){switchPage('parties')},newProduct(){editId=null;page='productForm';render()},editProduct(btn){editId=btn.dataset.id;page='productForm';render()},deleteProduct(btn){if(!modalConfirm('Delete this product?'))return;db.products=db.products.filter(p=>p.id!==btn.dataset.id);markDirty();render()},async saveProduct(){if(!$('#productForm').reportValidity())return;const form=$('#productForm');const val=formData(form);if(editId){await ProductAPI.update(editId, val);}else{const res=await ProductAPI.create(val);if(res?.ok&&res.data)editId=res.data.id;}await syncProducts();switchPage('products')},goProducts(){switchPage('products')},newDoc(btn){initDoc(btn?.dataset.type||'commercial')},editDoc(btn){editDocument(btn.dataset.id)},goDocs(){switchPage('documents')},deleteDoc(btn){if(!modalConfirm('Permanently delete this document?'))return;db.documents=db.documents.filter(d=>d.id!==btn.dataset.id);markDirty();render()},duplicateDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(!d)return;let cp={...structuredClone(d),id:id(),number:d.number+'-COPY',date:today(),updated:new Date().toISOString()};db.documents.push(cp);markDirty();toast('Document copy created');render()},saveDoc(){saveDoc(false)},savePrintDoc(){saveDoc(true)},savePdfDoc(){saveDoc('pdf')},saveExcelDoc(){saveDoc('excel')},printDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)printDocument(d)},pdfDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportPDF(d)},excelDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)exportExcel(d)},wordDoc(btn){let d=db.documents.find(x=>x.id===btn.dataset.id);if(d)wordDocument(d)},addLine(){lines=readLines();lines.push({description:'',hs:'',qty:1,unit:'PCS',unitPrice:0,weight:0,packages:0});$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},removeLine(btn){lines=readLines();if(lines.length===1)return toast('At least one line is required.');lines.splice(N(btn.dataset.idx),1);$('#lineRows').innerHTML=lines.map(lineRow).join('');recalcLines()},module(btn){let t=btn.dataset.target;if(DOCS[t])initDoc(t);else switchPage(t)},scrollModules(){document.getElementById('moduleAnchor')?.scrollIntoView({behavior:'smooth'})},getRate(){doFx(false)},manualFx(){doFx(true)},goFx(){switchPage('currency')},async getFreightRate(){let form=$('#freightForm'),f=formData(form);let info=$('#freightRateInfo');info.textContent='Fetching latest published exchange rate…';try{let r=await getRate(f.costCurrency,f.reportCurrency);form.elements.fxRate.value=r.rate;form.elements.rateSource.value='auto';info.textContent=`${r.source}: 1 ${r.base} = ${r.rate.toFixed(6)} ${r.quote} · Date ${r.date}`;calculateFreight()}catch(e){info.textContent='Online rate unavailable: '+e.message+'. Enter a manual rate.';toast('Unable to fetch this currency pair')}},saveCalc(){let f=formData($('#freightForm'));if(N(f.fxRate)<=0)return toast('Enter a positive FX rate.');download('freight-calculation-'+today()+'.json',JSON.stringify({...f,created:today()},null,2),'application/json');toast('Calculation downloaded')},saveCompany(){if(!$('#companyForm').reportValidity())return;db.company=formData($('#companyForm'));markDirty();toast('Company information saved')},exportBackup(){download('cargoflow-backup-'+today()+'.json',JSON.stringify({...db,backupVersion:1,exportedAt:new Date().toISOString()},null,2),'application/json');toast('Backup downloaded')},exportParties(){csvExport()},exportFreightPdf(){exportFreightPdf()},exportFreightExcel(){exportFreightExcel()},exportFxPdf(){exportFxPdf()},exportFxExcel(){exportFxExcel()},exportFxMatrixPdf(){exportFxMatrixPdf()},exportFxMatrixExcel(){exportFxMatrixExcel()},async fxMatrixFetch(){toast('Fetching matrix rates…');let pairs=[];FX_MATRIX_BASES.forEach(b=>FX_MATRIX_QUOTES.forEach(q=>{if(b!==q)pairs.push([b,q])}));let ok=0;for(const [b,q] of pairs){try{await getRate(b,q);ok++}catch(e){}}toast('Matrix updated: '+ok+' of '+pairs.length+' pairs saved');render()},exportProductsPdf(){exportProductsPdf()},exportProductsExcel(){exportProductsExcel()},exportPartiesPdf(){exportPartiesPdf()},exportPartiesExcel(){exportPartiesExcel()},exportShipmentsPdf(){exportShipmentsPdf()},exportShipmentsExcel(){exportShipmentsExcel()},resetAll(){if(!modalConfirm('All saved information in your CargoFlow account will be deleted. Continue?'))return;if(!modalConfirm('Are you sure? This cannot be undone without a backup.'))return;localStorage.removeItem(KEY);db=structuredClone(starter);switchPage('dashboard');toast('Local workspace cleared')}};
 
 // Merge cloud actions into act
 Object.assign(act, cloudAct);
 
-function updateNet(){let el=$('#netStatus'),online=navigator.onLine;el.classList.toggle('offline',!online);el.innerHTML=`<span class="dot"></span> ${online?'Online':'Offline'}`}
+function updateNet(){updateSyncStatus()}
 document.addEventListener('click',e=>{let btn=e.target.closest('[data-act]');if(btn){if(btn.closest('form')&&btn.tagName==='BUTTON')e.preventDefault();let action=act[btn.dataset.act];if(action)action(btn);return}let nav=e.target.closest('[data-page]');if(nav){switchPage(nav.dataset.page);return}});
-document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};persist();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs_code||p.hs,unit:p.unit,unitPrice:p.default_price||p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('.partySelect')){await autoFillPartyFromDropdown(e.target, e.target.dataset.role);return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}
+document.addEventListener('change',async e=>{if(e.target.id==='importFile'){let f=e.target.files[0];if(!f)return;try{let d=JSON.parse(await f.text());if(!d||!Array.isArray(d.parties)||!Array.isArray(d.products)||!Array.isArray(d.documents)||!Array.isArray(d.shipments)||!d.company||typeof d.company!=='object')throw Error('Not a valid CargoFlow backup');if(!modalConfirm('Restore this file? Existing saved data in your CargoFlow account will be replaced.'))return;db={...structuredClone(starter),...d};markDirty();switchPage('dashboard');toast('Backup restored')}catch(err){toast('Import failed: '+err.message)}return}if(e.target.matches('.productPick')){let p=db.products.find(x=>x.id===e.target.value);if(p){let tr=e.target.closest('tr');for(let [k,v] of Object.entries({description:p.description,hs:p.hs_code||p.hs,unit:p.unit,unitPrice:p.default_price||p.price}))if(tr.querySelector(`[data-line="${k}"]`))tr.querySelector(`[data-line="${k}"]`).value=v||'';recalcLines()}return}if(e.target.matches('.partySelect')){await autoFillPartyFromDropdown(e.target, e.target.dataset.role);return}if(e.target.matches('[data-change="shipment"]')){let idv=e.target.value;if(!idv)return;let s=db.shipments.find(x=>x.id===idv);if(!s)return;let form=$('#docForm');for(let key of ['shipper','consignee','notify','vessel','voyage','shippingLine','pol','pod','delivery','etd','eta','blNo','container','seal','containerType','grossWeight','netWeight','packages','reference']){let el=form.elements[key];if(el)el.value=key==='reference'?s.ref||'':s[key]||''}toast('Shipment details filled into this document');return}if(e.target.matches('#f_fromCur,#f_toCur')){fxNow=null;updateFxUI();doFx(false)}if(e.target.matches('#f_costCurrency,#f_reportCurrency')){let f=$('#freightForm');if(f.elements.costCurrency.value===f.elements.reportCurrency.value)f.elements.fxRate.value=1;calculateFreight();if(f.elements.rateSource.value==='auto')act.getFreightRate()}if(e.target.matches('#f_rateSource')){if(e.target.value==='auto')act.getFreightRate()}
 if(e.target.matches('[data-change="calcShipment"]')){let s=db.shipments.find(x=>x.id===e.target.value);if(s){let form=$('#freightForm');if(N(s.goodsValue)>0)form.elements.goodsValue.value=s.goodsValue;if(N(s.packages)>0)form.elements.qty.value=s.packages;if(N(s.volume)>0)form.elements.volume.value=s.volume;if(N(s.grossWeight)>0)form.elements.chargeWeight.value=s.grossWeight;calculateFreight();toast('Linked calculation to shipment '+(s.ref||'Untitled'))}return}});
 document.addEventListener('input',e=>{if(e.target.closest('#lineRows')||e.target.matches('#docForm [name=currency]'))recalcLines();if(e.target.closest('#freightForm'))calculateFreight();if(e.target.matches('#f_fxAmount'))updateFxUI()});
 $('#mobileMenu').addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
 $('#backupTop').addEventListener('click',act.exportBackup);
-window.addEventListener('online',updateNet);window.addEventListener('offline',updateNet);
+window.addEventListener('online',()=>{updateNet();if(syncState.dirty&&!syncState.saving&&!syncState.saveTimer)scheduleSave()});window.addEventListener('offline',updateNet);
+
+// Last-chance save: if the tab closes with unsaved changes, hand them to the
+// server via sendBeacon (fire-and-forget POST). Local cache is always current.
+window.addEventListener('pagehide',()=>{
+  if(!syncState.dirty||typeof navigator.sendBeacon!=='function')return;
+  try{
+    const payload=JSON.stringify({data:db});
+    if(payload.length<=2*1024*1024){
+      syncState.dirty=false;
+      navigator.sendBeacon('/api/workspace',new Blob([payload],{type:'application/json'}));
+    }
+  }catch{}
+});
 
 // ===== Initialize: load from Supabase on startup =====
 (async () => {
   await loadWorkspace();
-  await syncParties();
-  await syncProducts();
+  try { await syncParties(); } catch {}
+  try { await syncProducts(); } catch {}
+  if (syncState.cloudLoaded) {
+    // Baseline: the cloud copy is what we just loaded — mark it as saved so we
+    // only upload when something actually changes.
+    syncState.lastSavedVersion = JSON.stringify(db);
+  } else if (JSON.stringify(db) !== JSON.stringify(structuredClone(starter))) {
+    // Workspace loaded from localStorage (offline start or new account) — push
+    // local data to the cloud on the first sync cycle.
+    markDirty();
+  }
+  initSyncStatus();
   render();
 })();
 

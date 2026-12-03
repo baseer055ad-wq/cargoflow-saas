@@ -8,3 +8,6 @@ out/
 *.log
 .netlify/
 coverage/
+# QA artifacts
+qa-evidence/
+*.backup-*

@@ -57,7 +57,10 @@ async function saveWorkspace(request: NextRequest) {
 
   const allowed = await rateLimitForCurrentIp(`workspace-save:${userId}`, 240, 3_600, { failOpen: true });
   if (!allowed) {
-    return NextResponse.json({ ok: false, error: "Too many saves. Please wait a moment." }, { status: 429 });
+    return NextResponse.json(
+      { ok: false, error: "Too many saves. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
   }
 
   const declaredLength = Number(request.headers.get("content-length") || 0);
