@@ -35,3 +35,26 @@ export async function createClient() {
     },
   );
 }
+
+/**
+ * Server client that always queries as the anonymous role, never as the signed-in
+ * user. Use this ONLY for reads of already-public reference data (e.g. payment
+ * instructions shown on the public homepage). It grants no additional access: the
+ * rows returned are exactly what any anonymous visitor can already read.
+ */
+export function createAnonClient() {
+  return createServerClient(
+    requiredEnv("NEXT_PUBLIC_SUPABASE_URL"),
+    requiredEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
+    {
+      cookies: {
+        getAll() {
+          return [];
+        },
+        setAll() {
+          // Anonymous context — never set session cookies.
+        },
+      },
+    },
+  );
+}

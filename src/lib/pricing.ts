@@ -1,7 +1,7 @@
 import "server-only";
 
 import { detectCountry, isCountryCode } from "./geo";
-import { createClient } from "./supabase/server";
+import { createAnonClient, createClient } from "./supabase/server";
 import type { CountryPrice, Plan, Profile } from "./types";
 
 const FALLBACK_PRICES: Record<string, CountryPrice> = {
@@ -154,7 +154,7 @@ export async function getPriceForCountry(countryCode: string): Promise<CountryPr
 }
 
 export async function getPaymentAccounts(method?: "easypaisa" | "mcb" | "international") {
-  const supabase = await createClient();
+  const supabase = createAnonClient();
   let query = supabase
     .from("payment_accounts")
     .select("*")

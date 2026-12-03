@@ -124,15 +124,19 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   if (!userId) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const admin = createAdminClient();
-  const { error } = await admin
+  const { count, error } = await admin
     .from("products")
-    .delete()
+    .delete({ count: "exact" })
     .eq("id", id)
     .eq("user_id", userId);
 
   if (error) {
     console.error("Product delete failed", error.message);
     return NextResponse.json({ ok: false, error: "Could not delete product." }, { status: 500 });
+  }
+
+  if (!count) {
+    return NextResponse.json({ ok: false, error: "Product not found." }, { status: 404 });
   }
 
   return NextResponse.json({ ok: true });

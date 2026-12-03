@@ -117,15 +117,19 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   if (!userId) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const admin = createAdminClient();
-  const { error } = await admin
+  const { count, error } = await admin
     .from("parties")
-    .delete()
+    .delete({ count: "exact" })
     .eq("id", id)
     .eq("user_id", userId);
 
   if (error) {
     console.error("Party delete failed", error.message);
     return NextResponse.json({ ok: false, error: "Could not delete party." }, { status: 500 });
+  }
+
+  if (!count) {
+    return NextResponse.json({ ok: false, error: "Party not found." }, { status: 404 });
   }
 
   return NextResponse.json({ ok: true });
