@@ -29,9 +29,9 @@ export default async function ResetPasswordPage({
     redirect("/forgot-password?error=Your%20reset%20link%20has%20expired.%20Request%20a%20new%20one.");
   }
 
-  // Check if MFA is required (user has MFA enabled and mfa_required param is present)
+  // Check if user has MFA enabled - if so, show MFA verification first
   const mfaEnabled = await hasMfaEnabledServer(supabase);
-  const showMfa = mfaEnabled && params.mfa_required === "1";
+  const showMfa = mfaEnabled;
 
   return (
     <AuthShell
