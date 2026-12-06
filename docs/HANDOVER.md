@@ -3,9 +3,17 @@
 This guide is written for the site owner, not for a developer. It explains what
 to click, what to check, and what to do when something goes wrong.
 
-> The new SaaS is not live until the staging test plan passes and the production
-> cutover is approved. The old static site remains at `https://cargoflowpk.xyz`
-> until then.
+> **Live in production** at `https://cargoflowpk.xyz` since 3 Dec 2026 — stable
+> release commit **`5e31adf`** (parent: `df6f272`, tag `stable-20261203`). Pushing to `main` deploys
+> automatically, so do not push without the owner's approval. The old static
+> site is retired; its backup is kept in `../backups/`.
+>
+> **Previous stable (rollback):** `df6f272` (tag `stable-20261203`).
+>
+> **Latest fixes (commit 5e31adf):**
+> - Authenticated PKR customers now see Easypaisa/MCB payment details on `/subscribe` and `/checkout/payment` (previously hidden due to RLS).
+> - DELETE API for parties/products returns 404 for unauthorized/non-existent records instead of false-positive 200 OK.
+> - Cross-account isolation verified for parties/products via authenticated JWTs.
 
 ---
 

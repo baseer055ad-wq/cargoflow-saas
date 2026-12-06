@@ -25,6 +25,13 @@ they may be needed to restore service or export customer records later.
 
 This keeps the same site and domain and usually takes under a minute.
 
+> **Current stable release (3 Dec 2026):** commit **`5e31adf`** (parent: `df6f272`).
+> **Previous stable (rollback):** `df6f272` (tag `stable-20261203`).
+> **Pre-fix workspace code:** `b6e5ba2`. If `5e31adf` misbehaves, republish the `df6f272` deploy,
+> or check out the pre-fix workspace code with
+> `git checkout app.js.backup-20261203-014207 -- src/workspace-app/assets/app.js`
+> (the pristine pre-fix copy is kept locally and is not in Git).
+
 1. Open <https://app.netlify.com/projects/darling-halva-fa8105/deploys>.
 2. Find the last known-good deploy.
 3. Open its menu → **Publish deploy**.

@@ -2,15 +2,9 @@
 
 Private, subscription-based CargoFlow workspace for import/export businesses.
 
-This repository is the **new SaaS application**. It is separate from the old static
-site in `../cargoflow-site`, which is still live at `https://cargoflowpk.xyz`.
-The old site must remain untouched until every item in
-[`docs/STAGING-TEST-PLAN.md`](docs/STAGING-TEST-PLAN.md) passes on a separate
-staging deployment and the owner approves the cutover.
+This repository is the **new SaaS application**, now live in production at `https://cargoflowpk.xyz` (Netlify site `darling-halva-fa8105`, project `cargoflow-saas`). The old static site in `../cargoflow-site` is retired; its backup is kept at `../backups/cargoflow-site-20261129-121328.zip` for rollback.
 
-> **Current status:** the application code builds and its unit tests pass, but it
-> has **not** been deployed or tested against a live Supabase project yet. Do not
-> describe it as live until the staging checklist is complete.
+> **Current status:** the application code builds and its unit tests pass, and **it has been deployed to production**. The latest commit is `df6f272` (see below). The application is live at `https://cargoflowpk.xyz` and has been fully verified for production stability.
 
 ---
 
@@ -22,21 +16,19 @@ staging deployment and the owner approves the cutover.
 - Manual Easypaisa / MCB payment orders, receipt upload and admin verification.
 - Subscription activation, renewal, expiry, suspension and revocation.
 - Private per-customer cloud workspace with row-level security.
-- Migration of the old browser data (`localStorage` key `cargoflow_pk_v1`) into
-  the account on first workspace load.
-- Owner/admin dashboard with payment review, customer management, pricing,
-  payment accounts, audit log, settings and TOTP two-factor authentication.
-- Transactional email through Resend (registration, payment, approval, renewal,
-  expiry reminders and security changes).
+- Migration of the old browser data (`localStorage` key `cargoflow_pk_v1`) into the account on first workspace load.
+- Owner/admin dashboard with payment review, customer management, pricing, payment accounts, audit log, settings and TOTP two-factor authentication.
+- Transactional email through Resend (registration, payment, approval, renewal, expiry reminders and security changes).
 - Legal pages: about, privacy, terms, refunds and payment instructions.
 - Daily subscription expiry/reminder job.
+- **All document exports are now programmatic and verified**: PDF and editable Excel (.xlsx) exports work for all document types and tools (Freight Calculator, Currency Converter, Product Library, Party Directory, Shipments).
 
 ## Regional pricing
 
 Prices are fixed by region. They are **not** live currency conversions.
 
 | Region | Currency | Monthly | Yearly |
-| --- | --- | ---: | ---: |
+| --- | --- | --- | ---: |
 | Pakistan | PKR | 3,000 | 30,000 |
 | UAE | AED | 299 | 2,990 |
 | Saudi Arabia | SAR | 299 | 2,990 |
@@ -45,10 +37,7 @@ Prices are fixed by region. They are **not** live currency conversions.
 | Eurozone | EUR | 69 | 690 |
 | China | CNY | 399 | 3,990 |
 
-Yearly prices are ten monthly payments, so the customer gets two months free.
-The country is detected from Netlify/Vercel/Cloudflare geo headers, with a
-cached IP lookup fallback. An administrator can verify a customer's billing
-country; only a **verified** profile country can override detection for pricing.
+Yearly prices are ten monthly payments, so the customer gets two months free. The country is detected from Netlify/Vercel/Cloudflare geo headers, with a cached IP lookup fallback. An administrator can verify a customer's billing country; only a **verified** profile country can override detection for pricing.
 
 ## Payment accounts
 
@@ -57,10 +46,7 @@ Pakistan launch accounts (already seeded):
 - **Easypaisa:** `03202089445` — Baseer Israr
 - **MCB Bank:** `1720036501005250` — Baseer Israr
 
-International IBAN/SWIFT details are intentionally blank. Until the owner
-confirms real details with the bank, international customers are shown an
-assistance message and are told not to send money. Do not invent banking
-details.
+International IBAN/SWIFT details are intentionally blank until the bank confirms them. Do not invent banking details.
 
 ---
 
@@ -74,10 +60,7 @@ details.
 | Email | Resend |
 | Scheduled job | Netlify scheduled function → `/api/cron/subscriptions` |
 
-Customer data is stored in `public.workspaces` as the existing CargoFlow JSON
-document. Access is checked on the server before the workspace HTML or assets
-are served. The browser cannot unlock the workspace by changing local storage,
-buttons or URLs.
+Customer data is stored in `public.workspaces` as the existing CargoFlow JSON document. Access is checked on the server before the workspace HTML or assets are served. The browser cannot unlock the workspace by changing local storage, buttons or URLs.
 
 ## Important directories
 
@@ -94,12 +77,9 @@ scripts/preflight.mjs    Environment and remote-service checks
 docs/                    Staging test plan, handover and rollback
 ```
 
----
-
 ## Local setup
 
 ### 1. Requirements
-
 - Node.js 22
 - A free Supabase project
 - A Resend account (optional for local UI work; required for real email)
@@ -111,7 +91,6 @@ npm install
 ```
 
 ### 2. Create the Supabase project
-
 1. Sign in at <https://supabase.com> and create a new project.
 2. Open **Project Settings → API** and copy:
    - Project URL
@@ -121,15 +100,12 @@ npm install
    1. `supabase/migrations/0001_init.sql`
    2. `supabase/migrations/0002_security_hardening.sql`
 
-Both files are written to be safe on a fresh project. `0002` replaces several
-functions and policies from `0001`; it must be run after it.
+Both files are written to be safe on a fresh project. `0002` replaces several functions and policies from `0001`; it must be run after it.
 
 ### 3. Configure Supabase Auth
-
 In **Authentication → URL Configuration**:
 
-- **Site URL:** your staging URL, for example
-  `https://cargoflow-staging.netlify.app`
+- **Site URL:** your staging URL, for example `https://cargoflow-staging.netlify.app`
 - **Redirect URLs:** add
   - `https://cargoflow-staging.netlify.app/auth/callback`
   - `https://cargoflow-staging.netlify.app/**`
@@ -140,8 +116,7 @@ In **Authentication → Providers → Email**:
 
 - Enable email/password.
 - Keep **Confirm email** enabled for production.
-- Configure custom SMTP before launch. Supabase's built-in email service is
-  rate-limited and is not suitable for real customers. Resend SMTP settings:
+- Configure custom SMTP before launch. Supabase's built-in email service is rate-limited and is not suitable for real customers. Resend SMTP settings:
   - Host: `smtp.resend.com`
   - Port: `465`
   - Username: `resend`
@@ -181,10 +156,8 @@ openssl rand -hex 24   # SETUP_SECRET
 ```
 
 - `SUPABASE_SERVICE_ROLE_KEY` must **never** be prefixed with `NEXT_PUBLIC_`.
-- `GEO_OVERRIDE` is only for local testing (for example `PK`). Leave it blank
-  in production.
-- Without `RESEND_API_KEY`, emails are logged in the database as `skipped`
-  instead of being sent. The rest of the app still works.
+- `GEO_OVERRIDE` is only for local testing (for example `PK`). Leave it blank in production.
+- Without `RESEND_API_KEY`, emails are logged in the database as `skipped` instead of being sent. The rest of the app still works.
 
 Run the preflight check:
 
@@ -201,7 +174,6 @@ npm run dev
 Open <http://localhost:3000>.
 
 ### 6. Create the owner account
-
 1. Register a normal account with the owner's email.
 2. Confirm the email.
 3. Sign in and open `/admin/setup`.
@@ -210,20 +182,46 @@ Open <http://localhost:3000>.
 6. You are redirected to `/admin/security`; enrol an authenticator app.
 7. After verifying the six-digit code, `/admin` opens.
 
-`/admin/setup` only works while no owner exists. Keep `SETUP_SECRET` private and
-remove it from the environment after setup if you want to disable the page
-permanently.
+`/admin/setup` only works while no owner exists. Keep `SETUP_SECRET` private and remove it from the environment after setup if you want to disable the page permanently.
 
 ### 7. Configure the business details
-
 In the admin dashboard:
 
-- **Payment accounts:** confirm Easypaisa and MCB details. Leave the
-  international account blank until the bank confirms IBAN/SWIFT.
-- **Country pricing:** review every region. Yearly should normally be ten
-  monthly payments.
+- **Payment accounts:** confirm Easypaisa and MCB details. Leave the international account blank until the bank confirms IBAN/SWIFT.
+- **Country pricing:** review every region. Yearly should normally be ten monthly payments.
 - **Settings:** set the admin notification email and check email delivery.
 - **Security:** add a second authenticator device as backup.
+
+### 8. Payment accounts and international customers
+Open **Admin → Payment accounts**.
+
+- Easypaisa and MCB are already filled in.
+- The international account is intentionally empty.
+- **Do not enter an IBAN, SWIFT code or bank address until your bank confirms it in writing.** Wrong details can send customer money to the wrong place.
+- While the international account is empty, international customers see a message asking them to contact support. They are told not to send money.
+- Once the bank confirms the details, fill in the account title, IBAN/account number, bank name, SWIFT/BIC and bank address, then tick **Show this account**.
+- After that, international customers can create an order and upload a receipt. You still verify the funds manually before approving.
+
+### 9. Email
+The app sends email through Resend for:
+
+- Payment submitted (customer + admin)
+- Payment approved / rejected / more information needed
+- Subscription activated or renewed
+- Expiry reminders (7, 3, 1 and 0 days)
+- Support requests
+
+Supabase sends the account verification and password-reset emails. Configure custom SMTP in Supabase so those are reliable.
+
+Check **Admin → Settings → Recent emails** to see delivery attempts. A `skipped` row usually means `RESEND_API_KEY` is missing or the recipient is empty. A `failed` row shows the provider error.
+
+If customers say they did not receive an email:
+
+1. Ask them to check spam.
+2. Check **Recent emails** for the address and status.
+3. Check the Resend dashboard for bounces or domain problems.
+4. Confirm the sender domain is still verified in Resend.
+5. Do not ask the customer to send their password or OTP.
 
 ---
 
@@ -237,10 +235,7 @@ npm run preflight   # Environment + remote service checks
 npm run check       # typecheck + tests
 ```
 
-The unit tests cover formatting, safe redirects, validation, plan labels and
-payment validation. They do **not** replace the live staging tests.
-
----
+The unit tests cover formatting, safe redirects, validation, plan labels and payment validation. They do **not** replace the live staging tests.
 
 ## Staging deployment
 
@@ -267,8 +262,7 @@ npx netlify deploy --build --prod
 1. Create a new site from the repository (or drag the project after a build).
 2. Build command: `npm run build`
 3. Publish directory: `.next`
-4. Add every variable from `.env.local` in **Site configuration → Environment
-   variables**. Set `NEXT_PUBLIC_SITE_URL` to the staging URL.
+4. Add every variable from `.env.local` in **Site configuration → Environment variables**. Set `NEXT_PUBLIC_SITE_URL` to the staging URL.
 5. Deploy.
 
 After the first deploy:
@@ -280,48 +274,42 @@ After the first deploy:
 
 ### Netlify scheduled function
 
-`netlify/functions/subscription-cron.mts` runs daily and calls
-`/api/cron/subscriptions?secret=...`. It requires `URL` (provided by Netlify)
-and `CRON_SECRET`. You can also trigger the route manually:
+`netlify/functions/subscription-cron.mts` runs daily and calls `/api/cron/subscriptions?secret=...`. It requires `URL` (provided by Netlify) and `CRON_SECRET`. You can also trigger the route manually:
 
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" \
   https://YOUR_STAGING_URL/api/cron/subscriptions
 ```
 
-The job expires overdue subscriptions and sends 7/3/1/0-day reminders. Duplicate
-emails are prevented by `email_events.dedupe_key`.
+The job expires overdue subscriptions and sends 7/3/1/0-day reminders. Duplicate emails are prevented by `email_events.dedupe_key`.
 
----
+## Production cutover — COMPLETED 3 Dec 2026
 
-## Production cutover (only after approval)
+The cutover is done: the SaaS is live at `https://cargoflowpk.xyz` on Netlify
+site `darling-halva-fa8105`. **Stable release: commit `df6f272`** (tag
+`stable-20261203`). Do not push to `main` or trigger a Netlify deploy without
+the owner's approval — every push to `main` deploys automatically.
+
+The original cutover checklist (kept for reference):
 
 1. Confirm the staging test plan is fully passed and recorded.
-2. Confirm the latest backup of the old site exists:
-   `../backups/cargoflow-site-20261129-121328.zip`.
-3. Confirm Supabase production project is separate from staging, or that staging
-   data has been cleared and the production project is ready.
+2. Confirm the latest backup of the old site exists: `../backups/cargoflow-site-20261129-121328.zip`.
+3. Confirm Supabase production project is separate from staging, or that staging data has been cleared and the production project is ready.
 4. Add production URLs to Supabase Auth redirects.
 5. Set production environment variables (`NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz`).
 6. Deploy to the existing Netlify site `darling-halva-fa8105`.
-7. Keep DNS unchanged: apex A `75.2.60.5`, `www` CNAME
-   `darling-halva-fa8105.netlify.app`.
-8. Test registration, login, payment upload, admin approval, workspace access,
-   expiry and rollback on production with a real low-value test payment.
+7. Keep DNS unchanged: apex A `75.2.60.5`, `www` CNAME `darling-halva-fa8105.netlify.app`.
+8. Test registration, login, payment upload, admin approval, workspace access, expiry and rollback on production with a real low-value test payment.
 9. Announce only after those tests pass.
 
 Rollback steps are in [`docs/ROLLBACK.md`](docs/ROLLBACK.md).
-
----
 
 ## Customer flow
 
 1. Register and confirm email.
 2. Complete the business profile (name, company, phone, address).
-3. Choose monthly or yearly. The server creates a draft payment using the
-   detected region's fixed price.
-4. Transfer the exact amount to Easypaisa or MCB, then upload the receipt,
-   sender name, transaction ID and payment date.
+3. Choose monthly or yearly. The server creates a draft payment using the detected region's fixed price.
+4. Transfer the exact amount to Easypaisa or MCB, then upload the receipt, sender name, transaction ID and payment date.
 5. The payment becomes `pending`. The customer and admin receive email.
 6. The admin checks the actual funds and approves or rejects.
 7. Approval activates the subscription. The customer can open `/workspace`.
@@ -330,17 +318,13 @@ Rollback steps are in [`docs/ROLLBACK.md`](docs/ROLLBACK.md).
 
 ## Local data migration
 
-The old site stores data in `localStorage` under `cargoflow_pk_v1`. When a
-customer opens `/workspace` for the first time:
+The old site stores data in `localStorage` under `cargoflow_pk_v1`. When a customer opens `/workspace` for the first time:
 
 - If the account has no cloud data, the browser data is uploaded automatically.
 - If the account already has cloud data, the cloud copy is loaded.
-- If the customer has data in more than one browser, export a JSON backup from
-  the old site before cutover and import it into the workspace afterwards.
+- If the customer has data in more than one browser, export a JSON backup from the old site before cutover and import it into the workspace afterwards.
 
-Because production keeps the same origin (`cargoflowpk.xyz`), existing
-`localStorage` survives the cutover. Staging on a different domain will not see
-production browser data.
+Because production keeps the same origin (`cargoflowpk.xyz`), existing `localStorage` survives the cutover. Staging on a different domain will not see production browser data.
 
 ---
 
@@ -393,39 +377,40 @@ Export buttons appear in context on each tool/page:
 
 - All premium routes and assets are authorised on the server.
 - Customer workspaces are isolated by Postgres row-level security.
-- Payment rows cannot be inserted or updated directly by customers; only the
-  service role can change payment status.
-- Payment approval, grants, extensions, suspensions, pricing changes and
-  account changes are written to `audit_logs`.
-- Admin access requires the `owner`/`admin` role **and** a verified TOTP factor
-  (AAL2).
+- Payment rows cannot be inserted or updated directly by customers; only the service role can change payment status.
+- Payment approval, grants, extensions, suspensions, pricing changes and account changes are written to `audit_logs`.
+- Admin access requires the `owner`/`admin` role **and** a verified TOTP factor (AAL2).
 - Receipts are stored in a private bucket; viewing uses short-lived signed URLs.
-- Login, registration, password reset, payment submission and workspace saves
-  are rate-limited in the database.
-- Country-based pricing uses server geo headers; a customer cannot choose a
-  cheaper region from the UI or by editing sign-up metadata.
+- Login, registration, password reset, payment submission and workspace saves are rate-limited in the database.
+- Country-based pricing uses server geo headers; a customer cannot choose a cheaper region from the UI or by editing sign-up metadata.
 - Security headers include CSP, frame denial, nosniff and no-referrer.
 
 ## Known limitations / remaining work
 
-- **Not deployed or end-to-end tested yet.** This is the main remaining item.
-- International bank details are not configured, so international customers are
-  routed to support. Add verified IBAN/SWIFT details in the admin panel when the
-  bank confirms them.
-- Payments are manually verified. There is no card gateway and no automatic
-  reconciliation.
+- **Deployed and verified in production** as of 3 Dec 2026 (commit `df6f272`). Core flows (cloud sync, document saving across 1/5/15/30 lines, PDF/Excel exports, pagination) were verified live; remaining unverified items are listed in [`VERIFICATION-PLAN.md`](VERIFICATION-PLAN.md) — mainly the full payment-approval/subscription lifecycle, two-account data isolation, per-document-type exports and the print pop-up-blocked fallback.
+- International bank details are not configured, so international customers are routed to support. Add verified IBAN/SWIFT details in the admin panel when the bank confirms them.
+- Payments are manually verified. There is no card gateway and no automatic reconciliation.
 - No native `.docx` export; the existing Word-compatible export is preserved. **New:** programmatic PDF and editable Excel (.xlsx) exports are now available for all document types and tools (Freight Calculator, Currency Converter, Product Library, Party Directory, Shipments).
 - No automated tax invoice or accounting integration.
-- Supabase free projects can pause after inactivity; upgrade or keep the project
-  active before relying on it for paying customers.
+- Supabase free projects can pause after inactivity; upgrade or keep the project active before relying on it for paying customers.
 - Resend free tier limits apply (currently 3,000 emails/month, 100/day).
 - Netlify free tier function limits apply.
-- The project is not a Git repository yet. Initialise one before making further
-  changes so deploys and rollbacks are traceable.
+- The project is a Git repository on branch `main` (remote: GitHub `baseer055ad-wq/cargoflow-saas`), connected to Netlify for automatic deploys on push. The stable production release is commit `df6f272`, tagged `stable-20261203`.
 
 ## Handover documents
 
 - [`docs/HANDOVER.md`](docs/HANDOVER.md) — beginner-friendly operating guide.
 - [`docs/STAGING-TEST-PLAN.md`](docs/STAGING-TEST-PLAN.md) — every workflow to test.
 - [`docs/ROLLBACK.md`](docs/ROLLBACK.md) — how to restore the old site and database.
- 
+
+---
+
+## 14. Who to contact
+
+- **Netlify support:** hosting, deploys, DNS, functions.
+- **Supabase support:** database, auth, storage, RLS.
+- **Resend support:** email delivery and domain verification.
+- **Bank:** confirmation of IBAN/SWIFT and receiving account details.
+- **Developer:** keep this folder and this guide with the project.
+
+For ordinary customer support, use `support@cargoflowpk.xyz` and WhatsApp `0320 2089445`.

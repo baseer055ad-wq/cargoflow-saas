@@ -61,3 +61,63 @@
 - Auth, subscriptions, payments, party/product saving, RLS, cloud sync and exchange rates untouched —
   verification harness stubs those network calls and confirms exports work from local workspace data
 - No new domains, databases or hosting projects
+
+## Phase 8: Production deployment & stability fixes ✓ COMPLETED (commit df6f272, tag stable-20261203)
+1. **Cloud sync rewrite** (`src/workspace-app/assets/app.js`): immediate localStorage persist +
+   1.2 s debounced cloud save, single in-flight request, skip-if-unchanged, offline skip with
+   online reschedule, 30 s abort timeout, stale-overwrite guard, `Retry-After` backoff,
+   status pill (Saving to cloud / Saved to cloud / Offline / Save failed), pagehide sendBeacon.
+   - Eliminates the old ~800 ms save loop (390+ POSTs and HTTP 429 storms in production).
+2. **Excel/PDF buttons on the saved-documents list** (`tableDocs`) in addition to editor/preview.
+3. **Adaptive signature/stamp box** in PDFs: stays on the current page unless there is genuinely
+   no room; page numbers and repeated table headers on multi-page documents.
+4. **Print fallback**: hidden-iframe print when the browser blocks pop-ups.
+5. **Server**: `/api/workspace` 429 responses now send `Retry-After: 60`.
+
+Verified locally against a production build with real Supabase persistence (see
+`VERIFICATION-PLAN.md` and `qa-evidence/`), then deployed:
+- Pushed to GitHub `main` as commit `df6f272` → Netlify project `cargoflow-saas`
+  (site `darling-halva-fa8105`) → live at `https://cargoflowpk.xyz`.
+- Owner approved `df6f272` as the stable release (tag `stable-20261203`).
+- QA artifacts (`qa-evidence/`, `*.backup-*`) are gitignored; no credentials committed.
+- Remaining unverified items are listed at the end of `VERIFICATION-PLAN.md`.
+
+---
+
+## Phase 9: Payment visibility + DELETE API fixes ✓ COMPLETED (commit 5e31adf)
+
+**Approved by owner for production release.** Preserves `df6f272` as rollback version.
+
+### Fix 1: Payment accounts visibility for authenticated users
+- **Root cause:** `authenticated` Postgres role lacks `GRANT SELECT ON payment_accounts`. Anon role has it.
+- **Fix (no DB change):**
+  - Added `createAnonClient()` in `src/lib/supabase/server.ts` — queries as `anon` role (empty cookie jar).
+  - `getPaymentAccounts()` in `src/lib/pricing.ts` now uses this client.
+  - Exposure = exactly what anonymous visitors see on public homepage (3 active rows only).
+- **Files changed:** `src/lib/supabase/server.ts`, `src/lib/pricing.ts`
+- **Verified on production:** `/subscribe` and `/checkout/payment` now show Easypaisa/MCB account numbers for PKR customers.
+
+### Fix 2: DELETE API false-positive (200 OK when 0 rows deleted)
+- **Root cause:** `.delete()` without `count` returned `ok: true` even when scoped `.eq("user_id", userId)` matched nothing.
+- **Fix:**
+  - Both `/api/parties/[id]` and `/api/products/[id]` now use `.delete({ count: "exact" })`
+  - Returns 404 "not found" when `count === 0`
+- **Files changed:** `src/app/api/parties/[id]/route.ts`, `src/app/api/products/[id]/route.ts`
+- **Verified on production:** Authenticated DELETE own → 200; cross-user/nonexistent → 404 with row intact.
+
+### Cross-Account Isolation (Authenticated, No Service-Role Bypass)
+- Tested with real user JWTs (User A vs User B) directly against Supabase REST:
+  - **READ**: Each user sees only own parties/products (cross-reads → empty array). ✅
+  - **UPDATE**: Cross-user PATCH → 404 "not found" (local API) / empty result (direct). ✅
+  - **DELETE**: Cross-user DELETE → 404 (local API) / 403 RLS (direct). ✅
+- **Status:** **FULLY VERIFIED** — RLS protects data at both API and database layers.
+
+### Cleanup & Preservation
+- All temporary QA test accounts (4 users) and fictional records (4 payments, 6 parties, 3 products, 2 subscriptions) permanently deleted.
+- Genuine records preserved: admin `baseer.055.ad@iqra.edu.pk`, customer `baseer.israr212@gmail.com` with active yearly subscription to 2033-11-29.
+- Payment accounts (3 active) and country prices (27 rows) unchanged.
+
+### Deployment
+- Commit `5e31adf` pushed to GitHub `main` → Netlify project `cargoflow-saas` (site `darling-halva-fa8105`) → live at `https://cargoflowpk.xyz`.
+- Build passes. Stable release `df6f272` (tag `stable-20261203`) retained as rollback.
+- No database migrations, no RLS changes, no pricing/design/auth modifications.
