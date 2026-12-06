@@ -63,7 +63,15 @@ export default async function ResetPasswordPage({
             />
             <span className="help">Open your authenticator app and enter the current CargoFlow code.</span>
           </div>
-          <SubmitButton pendingText="Verifying…">Verify and continue</SubmitButton>
+          <div className="form-field">
+            <label htmlFor="password">New password</label>
+            <input id="password" name="password" type="password" autoComplete="new-password" minLength={8} required />
+          </div>
+          <div className="form-field">
+            <label htmlFor="confirmPassword">Confirm new password</label>
+            <input id="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} required />
+          </div>
+          <SubmitButton pendingText="Verifying…">Verify and save</SubmitButton>
         </form>
       ) : (
         <form className="auth-form" action={resetPasswordAction}>
