@@ -27,11 +27,16 @@ export const resetPasswordSchema = z
   .object({
     password: z.string().min(8, "Use at least 8 characters").max(72),
     confirmPassword: z.string().min(8, "Confirm your password").max(72),
+    mfaCode: z.string().trim().optional().default(""),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
     path: ["confirmPassword"],
   });
+
+export const mfaCodeSchema = z.object({
+  mfaCode: z.string().trim().min(6, "Enter the 6-digit code from your authenticator app").max(7),
+});
 
 export const profileSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your full name").max(100),

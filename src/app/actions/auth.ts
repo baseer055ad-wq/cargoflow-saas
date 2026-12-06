@@ -15,6 +15,7 @@ import { escapeHtml, formatDate } from "@/lib/utils";
 import {
   forgotPasswordSchema,
   loginSchema,
+  mfaCodeSchema,
   profileSchema,
   registerSchema,
   resetPasswordSchema,
@@ -26,6 +27,38 @@ function fail(path: string, message: string): never {
 
 function originFromHeaders(origin: string | null): string {
   return origin || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+}
+
+async function hasMfaEnabled(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  const { data } = await supabase.auth.mfa.listFactors();
+  return (data?.totp || []).some((factor: { status: string }) => factor.status === "verified");
+}
+
+async function verifyMfaCode(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  code: string
+): Promise<{ success: boolean; error?: string }> {
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const verifiedTotp = (factors?.totp || []).find((factor: { status: string }) => factor.status === "verified");
+  if (!verifiedTotp) {
+    return { success: false, error: "No verified authenticator found." };
+  }
+
+  const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId: verifiedTotp.id });
+  if (challengeError) {
+    return { success: false, error: challengeError.message };
+  }
+
+  const { error: verifyError } = await supabase.auth.mfa.verify({
+    factorId: verifiedTotp.id,
+    challengeId: challenge.id,
+    code: code.replace(/\s/g, ""),
+  });
+  if (verifyError) {
+    return { success: false, error: verifyError.message };
+  }
+
+  return { success: true };
 }
 
 export async function registerAction(formData: FormData) {
@@ -161,6 +194,20 @@ export async function resetPasswordAction(formData: FormData) {
     fail("/login", "Your reset link has expired. Request a new one.");
   }
 
+  // Check if user has MFA enabled (verified TOTP factor)
+  const mfaEnabled = await hasMfaEnabled(supabase);
+  if (mfaEnabled && !parsed.data.mfaCode) {
+    // MFA is enabled but no code provided - show MFA verification screen
+    fail("/reset-password?mfa_required=1", "Enter the 6-digit code from your authenticator app.");
+  }
+
+  if (mfaEnabled && parsed.data.mfaCode) {
+    const mfaResult = await verifyMfaCode(supabase, parsed.data.mfaCode);
+    if (!mfaResult.success) {
+      fail("/reset-password?mfa_required=1", mfaResult.error || "Invalid code. Try again.");
+    }
+  }
+
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) {
     fail("/reset-password", error.message);
@@ -182,7 +229,7 @@ export async function resetPasswordAction(formData: FormData) {
       html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.7;color:#52697a;">
         <p>Assalam o Alaikum,</p>
         <p>Your CargoFlow password was changed on ${formatDate(new Date(), true)}. Other signed-in sessions were signed out.</p>
-        <p>If you did not make this change, reset your password again immediately and contact support.</p>
+        <p>If you did not make this change, reset your password immediately and contact support.</p>
         <p style="font-size:11px;color:#8a9baa;">Account: ${escapeHtml(user.email)}</p>
       </div>`,
       type: "security_password_changed",
