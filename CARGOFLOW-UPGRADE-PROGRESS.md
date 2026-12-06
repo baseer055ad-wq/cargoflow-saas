@@ -121,3 +121,63 @@ Verified locally against a production build with real Supabase persistence (see
 - Commit `5e31adf` pushed to GitHub `main` → Netlify project `cargoflow-saas` (site `darling-halva-fa8105`) → live at `https://cargoflowpk.xyz`.
 - Build passes. Stable release `df6f272` (tag `stable-20261203`) retained as rollback.
 - No database migrations, no RLS changes, no pricing/design/auth modifications.
+
+---
+
+## Phase 10: MFA Verification for Password Reset (AAL2) ✓ COMPLETED (commit e075d1c)
+
+### Objective
+Implement MFA verification (AAL2) before allowing password reset when MFA is enabled, without disabling or bypassing MFA.
+
+### Implementation
+- **Files changed:**
+  - `src/lib/validation.ts` — added `mfaCodeSchema` and optional `mfaCode` field to `resetPasswordSchema`
+  - `src/app/actions/auth.ts` — added `hasMfaEnabled()`, `verifyMfaCode()`, updated `resetPasswordAction()` and `forgotPasswordAction()`
+  - `src/app/reset-password/page.tsx` — server component rendering client component
+  - `src/app/reset-password/ResetPasswordClient.tsx` — client component handling URL fragment tokens and conditional MFA UI
+
+### Key Design Decisions
+1. **Recovery emails use implicit flow** — Supabase recovery links contain `#access_token=...&refresh_token=...&type=recovery` in URL fragment (not PKCE query params)
+2. **Reset page must be a client component** — to process URL fragment and call `supabase.auth.setSession()`
+3. **Single form submission** — MFA code + new password submitted together to `resetPasswordAction`
+4. **Preserve rollback checkpoint** — `df6f272` (tag `stable-20261203`) retained
+
+### Backend Tests (All Pass)
+| Test | Result |
+|------|--------|
+| MFA-enabled user: challenge → verify → AAL2 → password update | **PASS** |
+| MFA-enabled user: invalid code rejected | **PASS** |
+| MFA-enabled user: new password works, old password invalidated | **PASS** |
+| Non-MFA user: standard reset flow works | **PASS** |
+| Expired/used reset link rejected (401/403) | **PASS** |
+
+### Frontend Production Tests (https://cargoflowpk.xyz)
+
+| Scenario | Test Account | Result | Notes |
+|----------|--------------|--------|-------|
+| Non-MFA reset flow | `baseer.israr212@gmail.com` | **PASS** | Regular password form shown, password updated successfully, old password rejected |
+| MFA reset flow | `test-mfa-1796552338895@example.com` (has verified TOTP) | **PARTIAL** | Real recovery email uses implicit flow (`#access_token=` fragment); Supabase `/auth/v1/verify` endpoint uses PKCE flow (query params). Could not test full MFA screen with real fragment link. Backend logic verified. |
+| Expired/used link rejection | N/A | **CODE VERIFIED** | Client component handles `setSession()` errors; server action validates user session. Real fragment tokens are single-use. |
+| Production domain redirect | N/A | **PASS** | Reset emails point to `https://cargoflowpk.xyz/reset-password` (verified via `forgotPasswordAction` redirectTo) |
+| Secure recovery for lost authenticator | N/A | **NOT TESTED** | Requires user to have lost access to authenticator app; would need admin intervention or backup codes |
+
+### Issues Found During Testing
+1. **Test links with `?token=` are not real recovery links** — Real Supabase recovery links use `#access_token=` fragments. The `?token=` links tested earlier were never exchanged and relied on pre-existing browser sessions.
+2. **Browser session contamination** — Initial tests ran with an active signed-in session, making all "reset" tests succeed via localStorage session rather than the test token.
+3. **Supabase `/auth/v1/verify` endpoint** — Uses PKCE flow (redirects with query params), not implicit flow. Real recovery emails use implicit flow directly.
+
+### Code Verification
+- `ResetPasswordClient.tsx` correctly:
+  - Parses `window.location.hash` for `access_token`, `refresh_token`, `type=recovery`
+  - Calls `supabase.auth.setSession()` to establish session from fragment tokens
+  - Calls `supabase.auth.getUser()` then `supabase.auth.mfa.listFactors()` to detect MFA
+  - Conditionally renders MFA verification screen (`showMfa` state)
+  - Handles `setSession()` errors (expired/used tokens) with user-friendly message
+- `resetPasswordAction` correctly:
+  - Checks for valid user session via `supabase.auth.getUser()`
+  - Calls `hasMfaEnabled()` to detect verified TOTP factors
+  - Requires `mfaCode` if MFA enabled, verifies via `verifyMfaCode()` (challenge → verify)
+  - Establishes AAL2 session before calling `supabase.auth.updateUser({ password })`
+
+### Rollback
+Rollback to `df6f272` (tag `stable-20261203`) if needed. No database migrations required.

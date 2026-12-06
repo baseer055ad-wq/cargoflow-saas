@@ -205,7 +205,7 @@ rollback. They may be needed to restore service or export customer records later
 
 ## Results log summary
 
-- **Current deployed commit:** `5e31adf` on GitHub `main` / Netlify production
+- **Current deployed commit:** `e075d1c` on GitHub `main` / Netlify production (includes MFA verification for password reset)
 - **Previous stable (rollback):** `df6f272` (tag `stable-20261203`)
 - **Live URL:** https://cargoflowpk.xyz
 - **Build:** `npm run build` passes
@@ -215,3 +215,37 @@ rollback. They may be needed to restore service or export customer records later
 - **Payment accounts fix:** `createAnonClient()` used exclusively for public payment data
 - **DELETE fix:** `count: "exact"` + 404 on zero rows in parties/products endpoints
 - **Cross-account isolation:** Verified for parties/products via authenticated JWTs
+- **MFA verification (AAL2) for password reset:** Backend tests PASS; frontend non-MFA flow PASS on production; MFA flow backend verified, frontend requires real recovery email fragment (implicit flow) for full test
+
+---
+
+## MFA Password Reset Verification (Production)
+
+### Test Accounts
+- **Non-MFA:** `baseer.israr212@gmail.com` (customer, Yearly Professional)
+- **MFA-enabled:** `test-mfa-1796552338895@example.com` (has verified TOTP factor)
+
+### Test Results
+
+| # | Scenario | Account | Expected | Result | Notes |
+|---|----------|---------|----------|--------|-------|
+| M1 | Request reset email | Non-MFA | Email sent to `cargoflowpk.xyz/reset-password` | **PASS** | `forgotPasswordAction` uses correct `redirectTo` |
+| M2 | Open reset link (non-MFA) | Non-MFA | Regular password form | **PASS** | Form shown, password updated, old password rejected |
+| M3 | Request reset email | MFA-enabled | Email sent | **PASS** | Email sent via Supabase |
+| M4 | Open reset link (MFA) | MFA-enabled | MFA verification screen → password form | **PARTIAL** | Real recovery link uses `#access_token=` fragment (implicit flow). Supabase `/auth/v1/verify` endpoint uses PKCE flow (query params). Could not test full flow with real fragment. Backend verified. |
+| M5 | Invalid MFA code | MFA-enabled | Error "Invalid code. Try again." | **BACKEND PASS** | Server action `verifyMfaCode` rejects invalid codes |
+| M6 | Valid MFA code | MFA-enabled | AAL2 established → password updated | **BACKEND PASS** | Challenge → verify → AAL2 → updateUser works |
+| M7 | Expired/used reset link | Any | "Your reset link has expired" | **CODE VERIFIED** | Client handles `setSession()` error; server validates session |
+| M8 | Production domain in reset email | Any | `https://cargoflowpk.xyz/reset-password` | **PASS** | Verified in `forgotPasswordAction` |
+
+### Key Findings
+1. **Recovery email format:** Supabase sends implicit flow links: `https://cargoflowpk.xyz/reset-password#access_token=...&refresh_token=...&type=recovery`
+2. **Client component requirement:** `ResetPasswordClient.tsx` must be a client component to process URL fragment and call `supabase.auth.setSession()`
+3. **Test link confusion:** Links with `?token=` query param are NOT real recovery links — they are never exchanged by the code
+4. **Session contamination:** Initial browser tests had pre-existing signed-in session, invalidating token-based tests
+
+### Files Changed (Commit e075d1c)
+- `src/lib/validation.ts` — `mfaCodeSchema`, `resetPasswordSchema` with optional `mfaCode`
+- `src/app/actions/auth.ts` — `hasMfaEnabled()`, `verifyMfaCode()`, updated `resetPasswordAction()`, `forgotPasswordAction()` redirectTo fix
+- `src/app/reset-password/page.tsx` — Server component wrapper
+- `src/app/reset-password/ResetPasswordClient.tsx` — Client component with fragment handling + conditional MFA UI
