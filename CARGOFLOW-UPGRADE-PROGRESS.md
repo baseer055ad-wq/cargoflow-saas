@@ -114,7 +114,7 @@ Verified locally against a production build with real Supabase persistence (see
 
 ### Cleanup & Preservation
 - All temporary QA test accounts (4 users) and fictional records (4 payments, 6 parties, 3 products, 2 subscriptions) permanently deleted.
-- Genuine records preserved: admin `baseer.055.ad@iqra.edu.pk`, customer `baseer.israr212@gmail.com` with active yearly subscription to 2033-11-29.
+- Genuine records preserved: admin account (email redacted from docs), customer `baseer.israr212@gmail.com` with active yearly subscription to 2033-11-29.
 - Payment accounts (3 active) and country prices (27 rows) unchanged.
 
 ### Deployment

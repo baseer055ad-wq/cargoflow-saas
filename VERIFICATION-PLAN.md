@@ -81,7 +81,7 @@ Tested with real user JWTs (User A vs User B) directly against Supabase REST:
 
 | Record | Status |
 |---|---|
-| Admin: `baseer.055.ad@iqra.edu.pk` | ✅ Intact — role `admin`, profile `14c8d3f9...`, MFA enrolled |
+| Admin: admin account (email redacted from docs) | ✅ Intact — role `admin`, profile `14c8d3f9...`, MFA enrolled |
 | Customer: `baseer.israr212@gmail.com` | ✅ Intact — role `customer`, approved yearly sub to 2033-11-29 |
 | Payment accounts (3 active) | ✅ Unchanged — Easypaisa, MCB, International |
 | Country prices (27 rows) | ✅ Unchanged — all regions match pre-deploy values |
