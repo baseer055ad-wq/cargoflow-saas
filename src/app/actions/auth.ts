@@ -173,7 +173,7 @@ export async function forgotPasswordAction(formData: FormData) {
   const supabase = await createClient();
   const origin = originFromHeaders((await headers()).get("origin"));
   await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${origin}/auth/callback?next=/reset-password`,
+    redirectTo: `${origin}/reset-password`,
   });
 
   redirect("/forgot-password?sent=1");
