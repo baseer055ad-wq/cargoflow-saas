@@ -87,6 +87,34 @@ export function DashboardShell({
           </Link>
         </nav>
 
+        <div className="dash-nav-heading">BUSINESS &amp; RETAIL</div>
+        <nav className="dash-nav">
+          <Link className={active("/account/business") ? "active" : ""} href="/account/business" onClick={() => setOpen(false)}>
+            <span className="nav-ico">▧</span> Sales Invoice
+          </Link>
+          <Link className={active("/account/business/receipts") ? "active" : ""} href="/account/business/receipts" onClick={() => setOpen(false)}>
+            <span className="nav-ico">☐</span> Payment Receipts
+          </Link>
+          <Link className={active("/account/business/customers") ? "active" : ""} href="/account/business/customers" onClick={() => setOpen(false)}>
+            <span className="nav-ico">☐</span> Customer Directory
+          </Link>
+          <Link className={active("/account/business/products") ? "active" : ""} href="/account/business/products" onClick={() => setOpen(false)}>
+            <span className="nav-ico">⊞</span> Product Directory
+          </Link>
+          <Link className={active("/account/business/invoices") ? "active" : ""} href="/account/business/invoices" onClick={() => setOpen(false)}>
+            <span className="nav-ico">⇅</span> Invoice History
+          </Link>
+          <Link className={active("/account/business/payments") ? "active" : ""} href="/account/business/payments" onClick={() => setOpen(false)}>
+            <span className="nav-ico">⎘</span> Customer Payment Tracker
+          </Link>
+          <Link className={active("/account/business/dashboard") ? "active" : ""} href="/account/business/dashboard" onClick={() => setOpen(false)}>
+            <span className="nav-ico">▥</span> Sales Dashboard
+          </Link>
+          <Link className={active("/account/business/reports") ? "active" : ""} href="/account/business/reports" onClick={() => setOpen(false)}>
+            <span className="nav-ico">☷</span> Business Reports
+          </Link>
+        </nav>
+
         {isAdmin ? (
           <div className="admin-nav-section">
             <div className="dash-nav-heading">OWNER ADMIN</div>

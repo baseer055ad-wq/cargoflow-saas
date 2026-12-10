@@ -114,6 +114,33 @@ export default async function HomePage() {
           </div>
         </section>
 
+        <section className="section" id="business-retail">
+          <div className="container">
+            <div className="section-head center">
+              <span className="eyebrow">NEW · BUSINESS &amp; RETAIL</span>
+              <h2>Complete invoice &amp; payment management for your shop</h2>
+              <p>Built for Pakistani retailers, wholesalers and service businesses. Professional invoices, payment tracking, customer &amp; product directories — all in one secure workspace.</p>
+            </div>
+            <div className="feature-grid">
+              <article className="feature"><span className="feature-ico">📄</span><h3>Professional Invoice Generator</h3><p>13 product fields, 12+ units, dynamic rows, automatic calculations. 4 templates: Standard A4, Premium, 80mm &amp; 58mm thermal receipts.</p></article>
+              <article className="feature"><span className="feature-ico">💰</span><h3>Payment Receipts &amp; Tracker</h3><p>Record payments via Bank Transfer, Easypaisa or TRON/TRX. Auto-generated receipts with running balances per customer.</p></article>
+              <article className="feature"><span className="feature-ico">👥</span><h3>Customer Directory</h3><p>Save customers with addresses, tax IDs, phone, email. Quick-pick for invoices. Track outstanding balances automatically.</p></article>
+              <article className="feature"><span className="feature-ico">📦</span><h3>Product Directory</h3><p>SKU, barcode, unit, default price, tax rate. Favorite items for quick add. Barcode scanner ready for POS workflows.</p></article>
+              <article className="feature"><span className="feature-ico">📊</span><h3>Sales Dashboard &amp; Reports</h3><p>Daily/weekly/monthly/annual sales, outstanding balances, top products, top customers, payment method breakdowns.</p></article>
+              <article className="feature"><span className="feature-ico">🌍</span><h3>Multi-Currency with Live Rates</h3><p>PKR, USD, AED, SAR, EUR, GBP. Historical rate snapshots lock invoice values. Auto-conversion for reporting.</p></article>
+              <article className="feature"><span className="feature-ico">☁️</span><h3>Cloud Saving &amp; Revision History</h3><p>Unique invoice numbers per business. Full revision history. Protection against accidental deletion. PDF &amp; Excel exports.</p></article>
+              <article className="feature"><span className="feature-ico">🔒</span><h3>Enterprise-Grade Security</h3><p>Row-level security, input validation, cross-account isolation. Business payments completely separate from CargoFlow subscriptions.</p></article>
+            </div>
+            <div className="final-cta" style={{ marginTop: 32, background: "linear-gradient(135deg, #1E3A5F 0%, #2D5A87 100%)", borderRadius: 16, padding: 32, textAlign: "center" }}>
+              <h3 style={{ color: "#fff", margin: "0 0 12px" }}>Included with CargoFlow Professional — no extra cost</h3>
+              <p style={{ color: "rgba(255,255,255,0.9)", margin: "0 0 20px" }}>Activate your subscription to unlock the Business & Retail module alongside all import/export tools.</p>
+              <Link className="btn btn-light btn-lg" href={yearlyHref} style={{ background: "#fff", color: "#1E3A5F" }}>
+                Get Yearly Professional <span>→</span>
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section className="section section-alt" id="how">
           <div className="container">
             <div className="section-head center">

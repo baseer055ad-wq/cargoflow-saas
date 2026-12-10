@@ -247,6 +247,9 @@ export default async function AdminPage({
               <Link className="btn btn-secondary btn-block" href="/admin/accounts">
                 Payment receiving accounts
               </Link>
+              <Link className="btn btn-secondary btn-block" href="/admin/tron">
+                TRON payment management
+              </Link>
               <Link className="btn btn-secondary btn-block" href="/admin/audit">
                 View audit log
               </Link>
