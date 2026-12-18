@@ -181,3 +181,49 @@ Implement MFA verification (AAL2) before allowing password reset when MFA is ena
 
 ### Rollback
 Rollback to `df6f272` (tag `stable-20261203`) if needed. No database migrations required.
+
+---
+
+# PHASE 2 — CARGOFLOW AI MASTER UPGRADE (branch `ai-master-upgrade`)
+
+## Milestone: migration 0011 designed, rehearsed locally, VERIFIED (2026-12-19)
+
+### Architecture plan
+- `CARGOFLOW-AI-MASTER-IMPLEMENTATION-PLAN.md` written: provider-independent AI layer
+  (`src/lib/ai/*`), 3 agents (Document / POS / Audit), unified assistant, feature flags,
+  usage limits, staging-only deployment.
+
+### Database — `supabase/migrations/0011_ai_agents_inventory_audit.sql`
+New tables: ai_feature_flags, ai_conversations, ai_messages, ai_uploads, ai_tasks,
+ai_document_drafts, ai_usage_events, ai_custom_templates, inventory_movements,
+daily_audit_reports, audit_report_preferences.
+New RPCs: apply_invoice_inventory_movements, adjust_inventory_stock, inventory_balance,
+rebuild_inventory_from_invoices, get_party_ledger, generate_daily_audit_report.
+Private storage bucket `ai-uploads` (Supabase-only; skipped with NOTICE locally).
+Fully idempotent (drop-if-exists policies, create-if-not-exists tables).
+
+### Local rehearsal (PostgreSQL 17, db `cargoflow_rehearsal`) — ALL PASS
+- Chain 0001_init_fixed→0010 applies clean; 0011 applies clean, re-applies idempotent.
+- Fixtures: synthetic owner + business settings + Naveed/Farhad customers + 3 products.
+- create_invoice_with_lines: INV-00004 (10×4200 + 10×8100 = 123,000.00 exact).
+- record_invoice_payment: cash 50,000 → verified; idempotent replay returns original;
+  duplicate natural-key payment rejected; overpayment rejected (validation).
+- Payment payload contract (IMPORTANT): keys are `payment_method` (NOT `method`),
+  `payment_date`, `transaction_reference`, `idempotency_key`.
+- Inventory: stock-out applied from committed lines (R-1: 100−10=90, R-2: −10, R-3: −3);
+  re-apply fully idempotent (applied=0, already=2); manual adjust + idempotency key OK.
+- get_party_ledger: opening/closing/discrepancy reconcile exactly to authoritative
+  outstanding_balance (bug found & fixed: window-activity double-count).
+- generate_daily_audit_report: deterministic totals, duplicate-safe (already_existed),
+  0 discrepancies, aged-pending checks wired.
+- Receipt immutability guard (ISSUED_RECEIPT_PROTECTED) blocks direct receipt deletes.
+- RLS: cross-user (different uid) sees 0 rows on all owner-scoped tables; insert into
+  another user's conversation → RLS violation; ai_usage_events has NO insert grant
+  (server-only writes).
+- RPC scoping: cross-user get_party_ledger → CUSTOMER_NOT_FOUND; write RPCs behind
+  require_business_write_access → SUBSCRIPTION_REQUIRED for non-subscribed user.
+- Rehearsal scripts: supabase/preflight/phase5/rehearse_0011_part{1,2}*.sql
+
+### Next
+- src/lib/ai core (flags, usage, provider abstraction with deterministic fallback, OCR,
+  extraction, tool allowlist, orchestrator) + API routes + UI; then test matrix.

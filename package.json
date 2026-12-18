@@ -27,6 +27,7 @@
     "react-dom": "^19.2.0",
     "resend": "^6.41.0",
     "server-only": "^0.0.1",
+    "tesseract.js": "^6.0.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.1.12"
   },
