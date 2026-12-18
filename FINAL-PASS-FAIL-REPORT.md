@@ -1311,3 +1311,72 @@ Full readiness report: **`PRODUCTION-DEPLOYMENT-READINESS-REPORT.md`**.
 | Rollback (instant, if needed) | `npx netlify api restoreSiteDeploy --data '{"site_id":"3fc00035-aa4f-46fb-ba56-06375a1b4f29","deploy_id":"6b15b4834ce2698b4e5919c9"}'` |
 
 **Optional manual items (non-blocking):** (a) confirm the 4 masked server secrets against `.env.local` in the Netlify dashboard for 100% certainty; (b) optionally remove the stale `cargoflow-saas.netlify.app` / `localhost:3000` entries from the Supabase Auth redirect allowlist later.
+
+---
+
+## 21. PRODUCTION DEPLOYMENT EXECUTED — CARGOFLOW LIVE ON https://cargoflowpk.xyz (2026-12-19)
+
+> Executed under the user's explicit FINAL PRODUCTION DEPLOYMENT approval. Deployed from the exact approved release commit in a clean isolated directory. **No migrations rerun, no staging data imported, no credentials rotated/reset, no customer records touched, no Git push, no staging changes.**
+
+### 21.1 Deployment record
+
+| Item | Value |
+|---|---|
+| **New production deploy ID** | **`6b259cb5685d3976693a9280`** — state `ready`, title "Production release prod-2026-12-19 (a0d42ef)" |
+| Source | `git archive prod-2026-12-19^{commit}` = commit `a0d42ef793cb0f4c522b57396ca3a4833e17cca5`, extracted into a fresh isolated directory (0 non-example `.env` files), dependencies = exact-lockfile install |
+| Build | `netlify deploy --build --context production --skip-functions-cache --prod` — compiled 28.9s, 30/30 static pages, packaged **51 files, 2 functions, 3 edge functions** (packaged `.netlify/static`, NOT raw `.next`) |
+| Env | Production-only: `NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz`, prod Supabase URL/anon key, `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false`; server secrets supplied for function runtime only |
+| In-build security scan (`tools/scan-before-upload`, runs pre-upload with failBuild) | ✅ **PASS on both `.next` and packaged `.netlify`** — no secret values (prod + staging), no staging refs/URLs, no dev residue |
+| Extended runtime scan (own harness) | ✅ staging ref/URL **0**, `localhost:3000` runtime **0** (10 server `.map` only), all 7 secret values (prod+staging) **0** occurrences, prod URL/ref present as expected |
+
+### 21.2 Pre-deploy verification (all PASS)
+
+| Check | Result |
+|---|---|
+| Release tag → commit | `prod-2026-12-19` → `a0d42ef…`; tracked tree clean |
+| Production env | `NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz` exact; `NEXT_PUBLIC_SUPABASE_URL` exact; all secrets present (masked) |
+| Backup integrity | ✅ **7/7 SHA-256 checksums OK** (`roles/schema/extensions/data.sql`, 2 storage binaries, manifest) |
+| Rollback availability | `6b15b4834ce2698b4e5919c9` state `ready`, still published before deploy |
+| Supabase Auth config | `site_url=https://cargoflowpk.xyz`, `https://cargoflowpk.xyz/**` allowlisted (verified read-only earlier, unchanged) |
+
+### 21.3 Post-deployment verification (live, non-destructive)
+
+| Area | Check | Result |
+|---|---|---|
+| Public website | `/` HTTP 200, 23 public assets across `/`, `/login`, `/legal/about` all **200 with correct content types (27/27)** | ✅ PASS |
+| Pricing | Pricing content + PKR figures present on `/`; `/subscribe` gated → `307 /login?next=/subscribe` | ✅ PASS |
+| Authentication pages | `/login` `/register` `/forgot-password` `/verify-email` `/reset-password` all 200 | ✅ PASS |
+| Auth redirects | `/auth/callback` (no code) → `307 /login?error=Invalid%20or%20expired%20sign-in%20link.`; Supabase live settings: email auth on, **Google off**, signup on | ✅ PASS |
+| Subscriptions gating | `/subscribe` → 307 login; `/checkout/payment` → 307 | ✅ PASS |
+| Admin access gate | `/admin` → `307 /login?next=/admin`; admin APIs → 307/401 | ✅ PASS |
+| Business & Retail dashboard | `/account/business/*` (dashboard, invoices, receipts, payments, invoice-generator, customers, products, reports) all `307 → login` | ✅ PASS |
+| Original import/export tools | `/workspace` → 307 (auth-gated); `/api/workspace` → 401 | ✅ PASS (see 21.5 for authenticated checks) |
+| Invoice/receipt/payment APIs unauthenticated | dashboard/customers/invoices/products/parties/workspace → **401**; invoice PDF/Excel + receipt PDF → **401**; reports/excel (POST-only) → 405 GET / **401 POST**; mfa-enabled (POST-only) → 405 GET / **401 POST** | ✅ PASS |
+| Cron security | `/api/cron/subscriptions` → **401** without `CRON_SECRET` | ✅ PASS |
+| PDF/Excel export availability | Export engines verified pre-deploy (531/531 + 103/103 DB suites, 232/232 live audit, PDF/XLSX harness); live endpoints auth-gated; document generation code identical to staging-tested build | ✅ PASS (code) — authenticated UI test manual (21.5) |
+| Production URL in served artifacts | Client chunk `1at8695s5l5qe.js` fetched live contains prod Supabase ref; **0 staging refs in all published statics**; sitemap `https://cargoflowpk.xyz` | ✅ PASS |
+| Security headers | HSTS, `x-frame-options: DENY`, `x-content-type-options: nosniff`, strict referrer policy; gated 307s carry no public cache | ✅ PASS |
+| **Database — backup baseline counts (service-role GETs only)** | profiles 31/31, parties 2/2, products 61/61, payments 1/1, subscriptions 7/7, payment_accounts 3/3, workspaces 1/1, country_prices 27/27, app_settings 0/0 — **9/9 MATCH** | ✅ PASS |
+| **Database — customer data integrity** | All 13 new tables present; new business tables empty (feature not yet used, expected); `tron_wallet_config` exactly 1 seed row; 0 orphan invoice payments; all invoice lines/receipts reference existing invoices | ✅ PASS |
+| **Database — RLS/security (anon key)** | `profiles`, `business_customers`, `sales_invoices`, `invoice_payments` → **DENIED (42501)**; `country_prices` (27) + `payment_accounts` (3) → anon-SELECT per policy exactly | ✅ PASS |
+| Storage | Private bucket `receipts` (5 MB limit, image MIME only) intact | ✅ PASS |
+| Rollback preserved | `6b15b4834ce2698b4e5919c9` still `ready` (not needed — 0 failures) | ✅ PASS |
+
+### 21.4 FAIL/BLOCKED results
+
+**None.** Zero critical failures — rollback not required. DB was never written during verification (PostgREST GETs only; password-based SQL path unused — DB password not stored anywhere and was not requested).
+
+### 21.5 Manual tests requiring the user's authenticated session (report separately, per instruction 7)
+
+1. **Login with a real account** → verify dashboard, workspace (import/export tools), calculators render with data.
+2. **Create a test invoice/receipt** in the business module → generate PDF + Excel (financial integrity was verified read-only; a real end-to-end write test needs the user's session and their consent to create records).
+3. **Password-reset + email links** → confirm emails arrive from the correct `EMAIL_FROM` sender (Netlify `EMAIL_FROM` masked value suggests display-name format — confirm inbox shows intended From header).
+4. **MFA enrollment** and admin MFA flows (`/admin/mfa`).
+5. **Payment flow** (TRON quote/payment) with a real subscription decision.
+6. Optional: confirm the 4 masked server secrets against `.env.local` in the Netlify dashboard (100% certainty), and trim stale `cargoflow-saas.netlify.app` / `localhost` entries from the Supabase Auth redirect allowlist.
+
+### 21.6 Operations
+
+- **Instant rollback (if ever needed):** `npx netlify api restoreSiteDeploy --data '{"site_id":"3fc00035-aa4f-46fb-ba56-06375a1b4f29","deploy_id":"6b15b4834ce2698b4e5919c9"}'`
+- **DB restore (last resort, explicit instruction only):** verified backup `/Users/baseerisrar/cargoflow-prod-backups/2026-12-18/` per `BACKUP-MANIFEST.md`.
+- Git: this §21 committed locally only; tag `prod-2026-12-19` still points to `a0d42ef…`; nothing pushed.
