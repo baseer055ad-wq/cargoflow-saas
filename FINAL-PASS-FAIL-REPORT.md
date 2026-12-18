@@ -1,6 +1,6 @@
 # CargoFlow — Sales Invoice Editing + Migration 0009 Verification Report
 
-> **LATEST STATUS — 2026-12-18:** Production migrations `0004 → 0010` were manually installed by the user. Final read-only verification is **PASS**: corrected `verify_0010` **8/8**, final installation checks **9/9**, baseline counts **17/17 MATCH**, and full-row content hashes **26/26 MATCH** (706 legacy rows) against the pre-migration backup. New app **NOT deployed**; production still serves rollback deploy `6b15b4834ce2698b4e5919c9` (`0ffe7f0`). See **§18** and `PRODUCTION-DEPLOYMENT-READINESS-REPORT.md` (includes two open pre-deploy gates: no tested Git commit exists; `NEXT_PUBLIC_SITE_URL` production env mismatch).
+> **LATEST STATUS — 2026-12-19:** Production migrations `0004 → 0010` installed and verified read-only (**PASS**: `verify_0010` 8/8, final checks 9/9, baseline 17/17, content hashes 26/26, backup 7/7). The tested source is now committed and tagged locally: release commit **`a0d42ef793cb0f4c522b57396ca3a4833e17cca5`**, tag **`prod-2026-12-19`** (§19), normalized snapshot-identical to the staging-tested source. Production build succeeded and runtime artifacts are clean. New app **NOT deployed**; production still serves rollback deploy `6b15b4834ce2698b4e5919c9` (`0ffe7f0`). Production deployment is **NO-GO pending** approval and the `NEXT_PUBLIC_SITE_URL` Netlify env correction (§19, `PRODUCTION-DEPLOYMENT-READINESS-REPORT.md`).
 
 **Historical header (sections below retain their original dates):**  
 **Date:** 2026-12-16 (final verification)  
@@ -1226,3 +1226,51 @@ Full readiness report: **`PRODUCTION-DEPLOYMENT-READINESS-REPORT.md`**.
 - Corrected 0010 verification: `.../phase2-diag/fixed_on_prod.out`, `fixed_on_prod_phase2_check.out`, `fixed_on_staging.out`, `orig_on_prodacl.out`; workspace SQL `supabase/preflight/phase2/verify_0010_payment_methods_timezone_readonly.sql` (SHA-256 `b92b4794…ce753`)
 - Backup artifacts/checksums: `/Users/baseerisrar/cargoflow-prod-backups/2026-12-18/` (7/7 SHA-256 OK; dir `700`, files `600`, outside Git)
 - Readiness report: `/Users/baseerisrar/Documents/Default Project/cargoflow-saas/PRODUCTION-DEPLOYMENT-READINESS-REPORT.md`
+
+---
+
+## 19. RELEASE COMMIT CREATED — SOURCE EQUIVALENCE, PRODUCTION BUILD & REMAINING GATE (2026-12-19)
+
+> **Status:** The release candidate is committed and tagged locally; production is still unchanged and not deployed. This section supersedes the "no tested Git commit exists" findings in §18.4/§18.5.
+
+### 19.1 Release identity
+
+| Item | Value |
+|---|---|
+| Release commit | **`a0d42ef793cb0f4c522b57396ca3a4833e17cca5`** (`release: production candidate — business/retail module + migrations 0004–0010`) |
+| Release tag | **`prod-2026-12-19`** (annotated) → `a0d42ef793cb0f4c522b57396ca3a4833e17cca5` |
+| Parent | `fd2a20f1eb1b5b4629e7d96f615ac435c863ab46` (history/tags preserved; no rewrite) |
+| Scope | 109 files changed (58 added, 49 modified, 2 deleted build artifacts); +25,197 / −3,159 |
+| Push state | Local only — **not pushed** |
+
+- **Included:** required `src/**` modules/components/tests, `public/fonts/*.ttf`, migrations `0004`–`0010`, preflight/verification SQL, `supabase/tests/0009`+`0010` harness, `tools/scan-before-upload`, `scan-build-artifacts.js`, `deploy-staging.sh`, configs, reports.
+- **Excluded (kept on disk, untracked/ignored):** `.env.staging.clean*`, `cookies.txt`, staging E2E artifacts, `test-outputs/`, `test-results/`, `.next*`, temp/apply scripts, and `phase1`–`phase4` tests (contain hardcoded staging test-account passwords). `tsconfig.tsbuildinfo` and `supabase/.temp/cli-latest` were removed from the index but remain on disk.
+- **Secret scan:** 0 real secrets staged; only placeholders (`postgresql://test:test@localhost:55432/...` in docs, `${dbPassword}` template variable).
+
+### 19.2 Source equivalence with staging-tested deploy
+
+- Staging-tested runtime artifact: deploy `6b241a00db56aa92e9f1cbcc` (`commit_ref: null`); tested tree snapshot SHA-256 `5e8b4a15d42a95b9079af30ba7048c3c615b62fb8bcf609c87015b8f11a8c888` (200 files incl. one `*.backup-*` file).
+- Release commit normalized snapshot (excluding `*.backup-*`): SHA-256 `40511b5ad58488d9dd343a444a736cc5bc52294f762e103d8b2764c4286e15cc` (199 files) — **identical** to the normalized working tree; only the excluded `src/workspace-app/assets/app.js.backup-20261203-014207` differed.
+- **Result:** exact deployable-source equivalence established; no staging rebuild was required.
+
+### 19.3 Tests and production build
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | ✅ PASS (0 errors) |
+| `npm test` (Vitest 5 files) | ✅ **72/72 PASS** |
+| Accepted DB/live suites (same source) | ✅ 0009 **531/531**, 0010 **103/103**, live 7-method payment audit **232/232** |
+| Production build (`NODE_ENV=production`, `NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz`, prod Supabase URL/anon key, `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false`) | ✅ Compiled in 47s; 30/30 static pages; all expected routes |
+| Runtime artifact scan (1,120 runtime files) | ✅ 0 prod secrets, 0 staging values, 0 staging project ref, 0 staging site URL, 0 `localhost` runtime; production ref + `https://cargoflowpk.xyz` present |
+| Artifact-scan notes | `http://localhost:3000` appears only in 10 server `.js.map` source maps as a code fallback literal; `GEO_OVERRIDE=PK` ignored as short-value substring |
+
+### 19.4 Remaining production gate (NO-GO pending)
+
+1. **Netlify production `NEXT_PUBLIC_SITE_URL` correction (needs approval):** currently `https://cargoflow-saas.netlify.app`; required `https://cargoflowpk.xyz`:
+   `npx netlify env:set NEXT_PUBLIC_SITE_URL "https://cargoflowpk.xyz" --context production --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29`
+2. **Verify Supabase Auth URL configuration:** Site URL `https://cargoflowpk.xyz`; redirect allowlist `https://cargoflowpk.xyz/auth/callback` and `https://cargoflowpk.xyz/reset-password` (plus staging/localhost for non-prod).
+3. **Verify masked server secrets in Netlify dashboard** (`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, `SETUP_SECRET`, `ADMIN_EMAIL`, `EMAIL_FROM`).
+4. **Explicit approval to deploy**, followed by the private-draft → verify → `restoreSiteDeploy` promotion plan in `PRODUCTION-DEPLOYMENT-READINESS-REPORT.md` §8.
+
+**Rollback (`6b15b4834ce2698b4e5919c9`, commit `0ffe7f0317`) remains preserved and compatible. No DB, env, credential, or deploy changes were made.**
+
