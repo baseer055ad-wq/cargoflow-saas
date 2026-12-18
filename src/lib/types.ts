@@ -6,7 +6,7 @@ export type SubscriptionStatus = "active" | "expired" | "suspended" | "revoked" 
 
 // Business & Retail types
 export type BusinessPaymentMethod = "bank_transfer" | "easypaisa" | "tron";
-export type InvoicePaymentMethod = "bank_transfer" | "easypaisa" | "tron" | "cash" | "other";
+export type InvoicePaymentMethod = "bank_transfer" | "easypaisa" | "tron" | "cash" | "debit_credit_card" | "jazzcash" | "other";
 export type InvoicePaymentStatus = "unpaid" | "partial" | "paid" | "overdue";
 export type InvoiceTemplate = "standard" | "premium" | "thermal80" | "thermal58";
 export type DiscountType = "percentage" | "fixed" | "none";
@@ -176,6 +176,8 @@ export interface BusinessSettings {
   authorised_signatory_title: string | null;
   company_stamp_path: string | null;
   default_currency: string;
+  /** Optional IANA workspace timezone (e.g. Asia/Karachi); added by Migration 0010. */
+  timezone?: string | null;
   invoice_prefix: string;
   invoice_counter: number;
   invoice_number_format: string;
@@ -354,6 +356,8 @@ export interface InvoicePayment {
   verified_by: string | null;
   verified_at: string | null;
   admin_note: string | null;
+  /** INTERNAL payment notes; never shown on customer receipts/exports. */
+  notes?: string | null;
   customer_balance_before: number | null;
   customer_balance_after: number | null;
   created_at: string;
@@ -365,23 +369,16 @@ export interface PaymentReceipt {
   user_id: string;
   business_settings_id: string;
   invoice_id: string;
-  payment_id: string;
+  payment_id: string | null;
   receipt_number: string;
   receipt_date: string;
   customer_name: string;
-  customer_company?: string | null;
   amount_received: number;
-  amount?: number;
-  currency?: string;
   payment_method: string;
-  payment_account_id?: string | null;
-  payment_reference?: string | null;
   transaction_reference: string | null;
-  received_date?: string;
   remaining_balance: number;
   authorised_signatory: string | null;
   notes: string | null;
-  status?: string;
   created_at: string;
   updated_at: string;
 }
@@ -452,6 +449,8 @@ export interface BusinessDashboardStats {
     customer: string;
     amount: number;
     status: string;
+    invoice_number?: string;
+    currency?: string;
   }>;
   payment_method_breakdown: Array<{
     method: string;

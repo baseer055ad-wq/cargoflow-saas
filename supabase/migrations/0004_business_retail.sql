@@ -659,11 +659,16 @@ language sql
 stable
 set search_path = public
 as $$
-  select 'PAY-' || lpad((coalesce(max(
-    nullif(regexp_replace(payment_number, '^PAY-', '', 'g'), '')::int, 0)
-  ), 0) + 1)::text, 5, '0')
-  from public.invoice_payments
-  where business_settings_id = p_business_settings_id;
+  SELECT 'PAY-' || lpad(
+    (COALESCE(
+      MAX(NULLIF(regexp_replace(payment_number, '^PAY-', '', 'g'), '')::integer),
+      0
+    ) + 1)::text,
+    5,
+    '0'
+  )
+  FROM public.invoice_payments
+  WHERE business_settings_id = p_business_settings_id;
 $$;
 
 -- Get next receipt number
@@ -673,11 +678,16 @@ language sql
 stable
 set search_path = public
 as $$
-  select 'RCT-' || lpad((coalesce(max(
-    nullif(regexp_replace(receipt_number, '^RCT-', '', 'g'), '')::int, 0)
-  ), 0) + 1)::text, 5, '0')
-  from public.payment_receipts
-  where business_settings_id = p_business_settings_id;
+  SELECT 'RCT-' || lpad(
+    (COALESCE(
+      MAX(NULLIF(regexp_replace(receipt_number, '^RCT-', '', 'g'), '')::integer),
+      0
+    ) + 1)::text,
+    5,
+    '0'
+  )
+  FROM public.payment_receipts
+  WHERE business_settings_id = p_business_settings_id;
 $$;
 
 -- Update invoice totals from line items
@@ -843,7 +853,7 @@ begin
 end;
 $$;
 
-comment on function public.verify_tron_transaction is 'Verify TRON transaction - placeholder requiring blockchain API integration';
+comment on function public.verify_tron_transaction(text, text, numeric, text) is 'Verify TRON transaction - placeholder requiring blockchain API integration';
 
 -- ============================================================================
 -- Currency Rate Snapshots (for historical invoice rate locking)

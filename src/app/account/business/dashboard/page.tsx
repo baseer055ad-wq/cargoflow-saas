@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import { formatMoney } from "@/lib/utils";
+import { getPaymentMethodLabel } from "@/lib/business/payment-methods";
 
 interface SalesStats {
   today: { revenue: number; invoices: number; payments: number };
@@ -32,7 +34,7 @@ interface PaymentMethodStats {
   count: number;
 }
 
-export default function BusinessDashboardPage() {
+function BusinessDashboardPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,12 +89,12 @@ export default function BusinessDashboardPage() {
       // Get business settings for currency
       const { data: settings } = await supabase
         .from("business_settings")
-        .select("base_currency")
+        .select("default_currency")
         .eq("user_id", user.id)
         .maybeSingle();
 
-      if (settings?.base_currency) {
-        setCurrency(settings.base_currency);
+      if (settings?.default_currency) {
+        setCurrency(settings.default_currency);
       }
 
       // Load all dashboard data in parallel
@@ -136,20 +138,20 @@ export default function BusinessDashboardPage() {
       // Invoices revenue
       const { data: invoices } = await supabase
         .from("sales_invoices")
-        .select("total_amount, paid_amount, status")
+        .select("grand_total, amount_paid, payment_status")
         .eq("user_id", user.id)
-        .gte("invoice_date", period.start.toISOString().split("T")[0])
-        .neq("status", "cancelled");
+        .eq("is_archived", false)
+        .gte("invoice_date", period.start.toISOString().split("T")[0]);
 
-      // Payments received
+      // Verified payments received in this period
       const { data: payments } = await supabase
         .from("invoice_payments")
         .select("amount")
         .eq("user_id", user.id)
-        .gte("received_date", period.start.toISOString().split("T")[0]);
+        .eq("status", "verified")
+        .gte("payment_date", period.start.toISOString().split("T")[0]);
 
-      const revenue = invoices?.reduce((sum: number, inv: { total_amount: number }) => sum + inv.total_amount, 0) || 0;
-      const paidAmount = invoices?.reduce((sum: number, inv: { paid_amount: number }) => sum + inv.paid_amount, 0) || 0;
+      const revenue = invoices?.reduce((sum: number, inv: { grand_total: number }) => sum + inv.grand_total, 0) || 0;
       const paymentsReceived = payments?.reduce((sum: number, p: { amount: number }) => sum + p.amount, 0) || 0;
 
       results[period.key] = {
@@ -173,10 +175,10 @@ export default function BusinessDashboardPage() {
         product_name,
         quantity,
         line_total,
-        sales_invoices!inner(user_id, status)
+        sales_invoices!inner(user_id, is_archived)
       `)
       .eq("sales_invoices.user_id", user.id)
-      .neq("sales_invoices.status", "cancelled");
+      .eq("sales_invoices.is_archived", false);
 
     if (data) {
       const productMap = new Map<string, TopProduct>();
@@ -218,14 +220,14 @@ export default function BusinessDashboardPage() {
       const customerNames = customers.map((c: { customer_name: string }) => c.customer_name);
       const { data: invoices } = await supabase
         .from("sales_invoices")
-        .select("customer_name, total_amount")
+        .select("customer_name, grand_total")
         .eq("user_id", user.id)
-        .in("customer_name", customerNames)
-        .neq("status", "cancelled");
+        .eq("is_archived", false)
+        .in("customer_name", customerNames);
 
       const revenueMap = new Map<string, number>();
-      invoices?.forEach((inv: { customer_name: string; total_amount: number }) => {
-        revenueMap.set(inv.customer_name, (revenueMap.get(inv.customer_name) || 0) + inv.total_amount);
+      invoices?.forEach((inv: { customer_name: string; grand_total: number }) => {
+        revenueMap.set(inv.customer_name, (revenueMap.get(inv.customer_name) || 0) + inv.grand_total);
       });
 
       const enriched = customers.map((c: { customer_name: string; total_invoices: number }) => ({
@@ -246,7 +248,8 @@ export default function BusinessDashboardPage() {
     const { data } = await supabase
       .from("invoice_payments")
       .select("payment_method, amount")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .eq("status", "verified");
 
     if (data) {
       const methodMap = new Map<string, PaymentMethodStats>();
@@ -271,13 +274,20 @@ export default function BusinessDashboardPage() {
 
     const { data } = await supabase
       .from("sales_invoices")
-      .select("id, invoice_number, invoice_date, customer_name, total_amount, paid_amount, outstanding_amount, status, currency")
+      .select("id, invoice_number, invoice_date, customer_name, grand_total, amount_paid, remaining_balance, payment_status, currency")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(10);
 
     if (data) {
-      setRecentInvoices(data);
+      // Map to expected field names for formatMoney compatibility
+      setRecentInvoices(data.map((inv: any) => ({
+        ...inv,
+        total_amount: inv.grand_total,
+        paid_amount: inv.amount_paid,
+        outstanding_amount: inv.remaining_balance,
+        status: inv.payment_status,
+      })));
     }
   };
 
@@ -314,18 +324,18 @@ export default function BusinessDashboardPage() {
 
     const { data } = await supabase
       .from("sales_invoices")
-      .select("invoice_date, total_amount")
+      .select("invoice_date, grand_total")
       .eq("user_id", user.id)
+      .eq("is_archived", false)
       .gte("invoice_date", startDate.toISOString().split("T")[0])
-      .neq("status", "cancelled")
       .order("invoice_date", { ascending: true });
 
     if (data) {
       // Group by date
       const dailyMap = new Map<string, number>();
-      data.forEach((inv: { invoice_date: string; total_amount: number }) => {
+      data.forEach((inv: { invoice_date: string; grand_total: number }) => {
         const date = inv.invoice_date;
-        dailyMap.set(date, (dailyMap.get(date) || 0) + inv.total_amount);
+        dailyMap.set(date, (dailyMap.get(date) || 0) + inv.grand_total);
       });
 
       // Fill missing dates with 0
@@ -342,12 +352,12 @@ export default function BusinessDashboardPage() {
       // If too many points, aggregate by week
       if (labels.length > 30) {
         const weeklyMap = new Map<string, number>();
-        data.forEach((inv: { invoice_date: string; total_amount: number }) => {
+        data.forEach((inv: { invoice_date: string; grand_total: number }) => {
           const date = new Date(inv.invoice_date);
           const weekStart = new Date(date);
           weekStart.setDate(date.getDate() - date.getDay());
           const weekKey = weekStart.toISOString().split("T")[0];
-          weeklyMap.set(weekKey, (weeklyMap.get(weekKey) || 0) + inv.total_amount);
+          weeklyMap.set(weekKey, (weeklyMap.get(weekKey) || 0) + inv.grand_total);
         });
 
         const weeklyLabels: string[] = [];
@@ -458,7 +468,7 @@ export default function BusinessDashboardPage() {
       subtitle="Overview of your business performance"
     >
       {/* Key Metrics */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
+      <div className="stats-grid cols-4 mb">
         <div className="stat-card">
           <div className="stat-label">Today's Revenue</div>
           <div className="stat-value">{formatMoney(stats.today.revenue, currency)}</div>
@@ -503,7 +513,7 @@ export default function BusinessDashboardPage() {
       </div>
 
       {/* Top Products, Top Customers, Payment Methods */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 24 }}>
+      <div className="stats-grid cols-3 mb">
         {/* Top Products */}
         <div className="card">
           <div className="card-header"><h3>Top Products by Revenue</h3></div>
@@ -571,8 +581,8 @@ export default function BusinessDashboardPage() {
                 {paymentMethods.map(method => (
                   <li key={method.payment_method} style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between" }}>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 14, textTransform: "capitalize" }}>
-                        {method.payment_method === "bank_transfer" ? "Bank Transfer" : method.payment_method === "easypaisa" ? "Easypaisa" : "TRON/TRX"}
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>
+                        {getPaymentMethodLabel(method.payment_method)}
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{method.count} transactions</div>
                     </div>
@@ -588,7 +598,7 @@ export default function BusinessDashboardPage() {
       </div>
 
       {/* Recent Invoices & Outstanding Customers */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <div className="grid-2">
         {/* Recent Invoices */}
         <div className="card">
           <div className="card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -673,5 +683,13 @@ export default function BusinessDashboardPage() {
         </div>
       </div>
     </DashboardShell>
+  );
+}
+
+export default function BusinessDashboardPage() {
+  return (
+    <SubscriptionGate title="Sales Dashboard">
+      <BusinessDashboardPageInner />
+    </SubscriptionGate>
   );
 }

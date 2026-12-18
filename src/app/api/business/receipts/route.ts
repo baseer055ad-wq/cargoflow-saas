@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
+import { checkBusinessAccess, subscriptionGateResponse } from "@/lib/business/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,6 +10,12 @@ export async function GET(request: Request) {
   const context = await getAuthContext();
   if (!context.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
   }
 
   const { searchParams } = new URL(request.url);
@@ -44,62 +51,67 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
+  }
+
   const body = await request.json();
   const supabase = await createClient();
 
-  // Verify invoice ownership
-  const { data: invoice } = await supabase
-    .from("sales_invoices")
-    .select("id, business_settings_id, customer_name, remaining_balance, authorised_signatory_name")
-    .eq("id", body.invoice_id)
-    .eq("user_id", context.user.id)
-    .maybeSingle();
-
-  if (!invoice) {
-    return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+  if (!body.payment_id) {
+    return NextResponse.json({ error: "payment_id is required" }, { status: 400 });
   }
 
-  // Verify payment ownership
+  // Scope the payment to the signed-in owner and (when supplied) the invoice.
+  // The RPC re-checks all of this under row locks and only issues receipts for
+  // verified payments, with one receipt per payment guaranteed by a unique index.
   const { data: payment } = await supabase
     .from("invoice_payments")
-    .select("id, amount, payment_method, transaction_reference, payment_date")
+    .select("id, invoice_id, user_id")
     .eq("id", body.payment_id)
-    .eq("invoice_id", body.invoice_id)
+    .eq("user_id", context.user.id)
     .maybeSingle();
 
   if (!payment) {
     return NextResponse.json({ error: "Payment not found" }, { status: 404 });
   }
-
-  // Get next receipt number
-  const { data: receiptNumberData } = await supabase
-    .rpc("get_next_receipt_number", { p_business_settings_id: invoice.business_settings_id });
-
-  const receipt_number = receiptNumberData || `RCT-${String(Date.now()).slice(-5)}`;
-
-  const { data, error } = await supabase
-    .from("payment_receipts")
-    .insert({
-      user_id: context.user.id,
-      business_settings_id: invoice.business_settings_id,
-      invoice_id: body.invoice_id,
-      payment_id: body.payment_id,
-      receipt_number,
-      receipt_date: body.receipt_date || new Date().toISOString().split("T")[0],
-      customer_name: invoice.customer_name,
-      amount_received: payment.amount,
-      payment_method: payment.payment_method,
-      transaction_reference: payment.transaction_reference,
-      remaining_balance: invoice.remaining_balance,
-      authorised_signatory: invoice.authorised_signatory_name,
-      notes: body.notes,
-    })
-    .select()
-    .single();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (body.invoice_id && payment.invoice_id !== body.invoice_id) {
+    return NextResponse.json({ error: "Payment does not belong to this invoice" }, { status: 400 });
   }
 
-  return NextResponse.json({ data });
+  const { data: rpcResult, error: rpcError } = await supabase.rpc(
+    "create_invoice_receipt",
+    {
+      p_payment_id: body.payment_id,
+      p_notes: body.notes ?? null,
+      p_receipt_date: body.receipt_date || null,
+    }
+  );
+
+  if (rpcError) {
+    return NextResponse.json({ error: rpcError.message }, { status: 500 });
+  }
+  if (!rpcResult?.success) {
+    const code = rpcResult?.code as string | undefined;
+    const status =
+      code === "not_found" ? 404 :
+      code === "forbidden" ? 403 :
+      code === "subscription_required" || code === "subscription_pending" ? 403 :
+      code === "auth_required" ? 401 :
+      code === "receipt_exists" || code === "concurrent_modification" || code === "ledger_mismatch" ? 409 :
+      code === "validation" ? 400 :
+      500;
+    return NextResponse.json(
+      {
+        error: rpcResult?.error || "Failed to generate receipt",
+        code,
+        ...(rpcResult?.existing_receipt_id ? { existing_receipt_id: rpcResult.existing_receipt_id } : {}),
+      },
+      { status }
+    );
+  }
+
+  return NextResponse.json({ data: rpcResult.receipt });
 }

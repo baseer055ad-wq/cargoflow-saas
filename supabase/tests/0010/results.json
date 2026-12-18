@@ -1,0 +1,523 @@
+{
+  "runAt": "2026-12-18T15:56:22.943Z",
+  "pass": 103,
+  "fail": 0,
+  "total": 103,
+  "results": [
+    {
+      "group": "1. schema + constraints",
+      "name": "invoice_payments.notes and business_settings.timezone exist",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows cash",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows debit_credit_card",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows bank_transfer",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows easypaisa",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows jazzcash",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows tron",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "CHECK allows other",
+      "ok": true
+    },
+    {
+      "group": "1. schema + constraints",
+      "name": "notes length CHECK exists (<=2000)",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "card payment recorded",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "card status pending (not auto-confirmed)",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "card method stored",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "internal notes stored on payment",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "no receipt before verification",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "DB row notes persisted",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "invoice balance untouched while pending",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "invoice payment_status not paid while pending",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "idempotent replay returns same payment",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "idempotent replay creates no duplicate",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "idempotency key reuse with different payload conflicts",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "jazzcash recorded pending",
+      "ok": true
+    },
+    {
+      "group": "2. card + jazzcash RPC recording (pending, notes internal)",
+      "name": "jazzcash invoice still unchanged",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "card verified",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "verified payment status",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "receipt uses card method",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "receipt notes never contain internal notes",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "invoice balance updated after verify (900)",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "invoice status partial",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "double verify rejected already_verified",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "no duplicate receipt on double verify",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "jazzcash verified",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "jazzcash receipt method",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "jazzcash receipt omits internal notes",
+      "ok": true
+    },
+    {
+      "group": "3. verify workflow creates receipt without internal notes",
+      "name": "invoice balance updated after jazz verify (700)",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "bank transfer pending",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "pending payment can be rejected",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "rejected cannot be verified",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "rejected has no receipt",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "rejected payment leaves invoice balance unchanged",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "cross-account record denied without revealing invoice",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "invalid method rejected",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "zero amount rejected",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "overpayment rejected",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "notes > 2000 rejected",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "notes immutable on recorded payment",
+      "ok": true
+    },
+    {
+      "group": "4. reject workflow + permissions + validation",
+      "name": "method immutable on recorded payment",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "cash auto-confirmed and receipt generated",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "easypaisa recorded pending with no receipt",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "easypaisa verified with receipt method",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "tron recorded pending with no receipt",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "tron verified with receipt method",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "other recorded pending with no receipt",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "other verified with receipt method",
+      "ok": true
+    },
+    {
+      "group": "5. remaining methods + cash auto-confirm preserved",
+      "name": "bank rejects/others all ledger-consistent",
+      "ok": true
+    },
+    {
+      "group": "6. direct DB check constraint + timezone column",
+      "name": "CHECK rejects unsupported method on UPDATE",
+      "ok": true
+    },
+    {
+      "group": "6. direct DB check constraint + timezone column",
+      "name": "over-long workspace timezone rejected by CHECK",
+      "ok": true
+    },
+    {
+      "group": "6. direct DB check constraint + timezone column",
+      "name": "valid workspace timezone persists after invalid attempt",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "verify RPC is SECURITY DEFINER with trusted non-API owner",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "verify RPC pins search_path to pg_catalog, public, pg_temp",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "RPC grants: authenticated allowed; anon denied; trigger guards private",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "pending fixture recorded with no receipt",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "authenticated owner direct pending->verified UPDATE rejected",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "direct pending->verified with forged verifier metadata rejected",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "service_role direct pending->verified UPDATE rejected",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "blocked direct writes left payment pending, no receipt, ledger unchanged",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "cross-account verify RPC denied as not_found",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "unknown payment verify RPC returns not_found",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "verify RPC without auth.uid returns auth_required",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "anon cannot execute verify RPC",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "anon cannot execute record RPC",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "anon cannot execute verify-trigger helper directly",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "authenticated cannot execute verify-trigger helper directly",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "authenticated cannot execute payment guard trigger directly",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "owner verify RPC succeeds and returns verified payment + receipt",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "RPC receipt copies method/reference/date and not internal notes",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "RPC verification updates invoice ledger atomically",
+      "ok": true
+    },
+    {
+      "group": "7. restricted verification RPC + direct pending->verified blocked",
+      "name": "double verify rejected as already_verified with single receipt",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment status cannot be changed directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment amount is immutable",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment method is immutable",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment reference is immutable",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment notes are immutable",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment cannot be deleted directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "verified payment allows only admin_note metadata edit",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending guard fixture recorded",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment amount cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment notes cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment method cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment date cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment reference cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment idempotency key cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment status + amount cannot be altered directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "direct forge of verifier/balance metadata is neutralized on pending row",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "direct receipt insert for pending payment rejected",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "direct INSERT of verified non-cash payment rejected",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending -> rejected direct transition remains allowed",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "rejected payment has no receipt and leaves invoice unchanged",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "rejected payment cannot be verified through RPC",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "rejected payment cannot be reopened directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "rejected payment cannot be verified directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "rejected payment cannot be deleted directly",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "delete fixture recorded pending",
+      "ok": true
+    },
+    {
+      "group": "8. direct-write protections for verified, pending and rejected payments",
+      "name": "pending payment direct delete remains allowed",
+      "ok": true
+    }
+  ]
+}

@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { SalesInvoice, BusinessCustomer } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 import { StatusBadge } from "@/components/StatusBadge";
 
-export default function InvoicesPage() {
+function InvoicesPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
@@ -69,6 +70,7 @@ export default function InvoicesPage() {
       }
 
       await loadInvoices();
+      setLoading(false);
     }
 
     loadData();
@@ -291,7 +293,11 @@ export default function InvoicesPage() {
                   <td>
                     <div className="action-buttons">
                       <Link href={`/account/business/invoices/${invoice.id}`} className="btn btn-sm">View</Link>
+                      <Link href={`/account/business/invoices/${invoice.id}/print`} className="btn btn-sm">Print</Link>
                       <Link href={`/account/business/invoices/${invoice.id}/edit`} className="btn btn-sm btn-secondary">Edit</Link>
+                      {invoice.remaining_balance > 0 && (
+                        <Link href={`/account/business/invoices/${invoice.id}?payment=1`} className="btn btn-sm btn-secondary">Record Payment</Link>
+                      )}
                       {showArchived ? (
                         <button className="btn btn-sm btn-secondary" onClick={() => handleRestore(invoice.id)}>
                           Restore
@@ -338,5 +344,13 @@ export default function InvoicesPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+export default function InvoicesPage() {
+  return (
+    <SubscriptionGate title="Invoice History">
+      <InvoicesPageInner />
+    </SubscriptionGate>
   );
 }

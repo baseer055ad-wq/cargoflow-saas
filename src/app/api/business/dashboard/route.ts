@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
+import { checkBusinessAccess, subscriptionGateResponse } from "@/lib/business/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,6 +10,12 @@ export async function GET() {
   const context = await getAuthContext();
   if (!context.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
   }
 
   const supabase = await createClient();
@@ -117,7 +124,7 @@ export async function GET() {
   // Recent transactions (invoices + payments)
   const { data: recentInvoices } = await supabase
     .from("sales_invoices")
-    .select("id, invoice_number, invoice_date, customer_name, grand_total, payment_status")
+    .select("id, invoice_number, invoice_date, customer_name, grand_total, payment_status, currency")
     .eq("business_settings_id", businessId)
     .eq("is_archived", false)
     .order("invoice_date", { ascending: false })
@@ -135,9 +142,11 @@ export async function GET() {
     ...(recentInvoices?.map(inv => ({
       id: inv.id,
       type: "invoice" as const,
+      invoice_number: inv.invoice_number,
       date: inv.invoice_date,
       customer: inv.customer_name,
       amount: inv.grand_total,
+      currency: inv.currency,
       status: inv.payment_status,
     })) || []),
     ...(recentPayments?.map(pay => ({

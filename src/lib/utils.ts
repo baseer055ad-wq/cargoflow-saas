@@ -4,10 +4,11 @@ export function formatMoney(amount: number | string, currency: string): string {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
-      maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(value);
   } catch {
-    return `${currency} ${value.toLocaleString("en-US")}`;
+    return `${currency} ${value.toFixed(2)}`;
   }
 }
 

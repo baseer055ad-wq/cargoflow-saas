@@ -3,49 +3,51 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import { formatMoney } from "@/lib/utils";
+import { getPaymentMethodLabel as getMethodLabel } from "@/lib/business/payment-methods";
 
 interface ReceiptData {
   id: string;
   receipt_number: string;
   receipt_date: string;
   customer_name: string;
-  customer_company: string;
-  amount: number;
-  currency: string;
+  amount_received: number;
   payment_method: string;
-  payment_reference: string;
-  notes: string;
-  tron_tx_id: string | null;
+  transaction_reference: string | null;
+  notes: string | null;
+  authorised_signatory: string | null;
+  remaining_balance: number;
+  sales_invoices: {
+    id: string;
+    invoice_number: string;
+    invoice_date: string;
+    grand_total: number;
+    amount_paid: number;
+    remaining_balance: number;
+    previous_balance: number;
+    currency: string;
+    customer_name: string;
+    business_settings: {
+      business_name: string;
+      business_address: string;
+      phone: string;
+      email: string;
+      tax_registration_number: string;
+      footer_text?: string | null;
+    } | null;
+  } | null;
   invoice_payments: {
     id: string;
     amount: number;
-    sales_invoices: {
-      id: string;
-      invoice_number: string;
-      invoice_date: string;
-      total_amount: number;
-      outstanding_amount: number;
-      currency: string;
-      customer_name: string;
-      customer_company: string;
-      customer_address: string;
-      company_name: string;
-      company_address: string;
-      company_phone: string;
-      company_email: string;
-      company_tax_number: string;
-    };
-  };
-  business_payment_accounts: {
-    account_title: string;
-    bank_name: string;
-    account_number: string;
-    iban: string;
+    payment_method: string;
+    payment_date: string;
+    transaction_reference: string | null;
+    tron_tx_id: string | null;
   } | null;
 }
 
-export default function ReceiptPrintPage({
+function ReceiptPrintPageInner({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -82,14 +84,32 @@ export default function ReceiptPrintPage({
         .from("payment_receipts")
         .select(`
           *,
-          invoice_payments!inner (
-            *,
-            sales_invoices!inner (
-              *,
-              business_customers!left (*)
+          sales_invoices!left (
+            id,
+            invoice_number,
+            invoice_date,
+            grand_total,
+            amount_paid,
+            remaining_balance,
+            previous_balance,
+            currency,
+            customer_name,
+            business_settings!left (
+              business_name,
+              business_address,
+              phone,
+              email,
+              tax_registration_number
             )
           ),
-          business_payment_accounts!left (*)
+          invoice_payments!left (
+            id,
+            amount,
+            payment_method,
+            payment_date,
+            transaction_reference,
+            tron_tx_id
+          )
         `)
         .eq("id", id)
         .eq("user_id", user.id)
@@ -107,6 +127,10 @@ export default function ReceiptPrintPage({
 
     loadData();
   }, [params]);
+
+  const handlePrint = () => {
+    window.print();
+  };
 
   if (loading) {
     return (
@@ -133,188 +157,203 @@ export default function ReceiptPrintPage({
   }
 
   const receipt = receiptData;
-  const payment = receipt.invoice_payments as any;
-  const invoice = payment?.sales_invoices as any;
-  const paymentAccount = receipt.business_payment_accounts as any;
+  const invoice = receipt.sales_invoices;
+  const payment = receipt.invoice_payments;
+  const settings = invoice?.business_settings;
 
-  const getMethodLabel = (method: string) => {
-    const labels: Record<string, string> = {
-      bank_transfer: "Bank Transfer",
-      easypaisa: "Easypaisa",
-      tron: "TRON (TRX)",
-    };
-    return labels[method] || method;
-  };
 
   return (
     <DashboardShell
       profile={profile!}
       title="Print Receipt"
-      subtitle={receipt.receipt_number}
-      actions={null}
+      subtitle={`Receipt ${receipt.receipt_number}`}
+      actions={
+        <button className="btn btn-primary" onClick={handlePrint}>
+          Print / Save as PDF
+        </button>
+      }
     >
-      <div className="receipt-print" style={{ maxWidth: "500px", margin: "0 auto" }}>
-        {/* Company Header */}
-        {invoice && (
-          <div style={{ textAlign: "center", marginBottom: 24, borderBottom: "2px solid #1E3A5F", paddingBottom: 16 }}>
-            <h1 style={{ margin: "0 0 8px", color: "#1E3A5F", fontSize: 24 }}>{invoice.company_name || "Your Company"}</h1>
-            {invoice.company_address && <p style={{ margin: "2px 0", fontSize: 11, color: "#666" }}>{invoice.company_address}</p>}
-            {invoice.company_phone && <p style={{ margin: "2px 0", fontSize: 11, color: "#666" }}>Tel: {invoice.company_phone}</p>}
-            {invoice.company_email && <p style={{ margin: "2px 0", fontSize: 11, color: "#666" }}>Email: {invoice.company_email}</p>}
-            {invoice.company_tax_number && <p style={{ margin: "2px 0", fontSize: 11, color: "#666" }}>Tax ID: {invoice.company_tax_number}</p>}
-          </div>
-        )}
-
-        {/* Receipt Title */}
-        <div style={{ textAlign: "center", marginBottom: 24 }}>
-          <h2 style={{ margin: "0 0 4px", color: "#1E3A5F", fontSize: 22, letterSpacing: 1 }}>PAYMENT RECEIPT</h2>
-          <p style={{ margin: 0, fontSize: 14, color: "#666" }}>Receipt #: <strong>{receipt.receipt_number}</strong></p>
+      <div className="print-receipt" style={{ maxWidth: "800px", margin: "0 auto", padding: "20px" }}>
+        {/* Header */}
+        <div style={{ textAlign: "center", marginBottom: "30px", borderBottom: "2px solid #1E3A5F", paddingBottom: "20px" }}>
+          <h1 style={{ margin: 0, fontSize: "28px", color: "#1E3A5F" }}>PAYMENT RECEIPT</h1>
+          <p style={{ margin: "8px 0 0", fontSize: "14px", color: "#666" }}>{settings?.business_name || "Business"}</p>
         </div>
 
-        {/* Receipt Details */}
-        <div style={{ marginBottom: 24, fontSize: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <span style={{ color: "#666" }}>Date:</span>
-            <strong>{new Date(receipt.receipt_date).toLocaleDateString("en-GB")}</strong>
+        {/* Receipt Info & Business Info side by side */}
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "24px", flexWrap: "wrap", gap: "20px" }}>
+          <div style={{ flex: 1, minWidth: "250px" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "16px", color: "#1E3A5F", borderBottom: "1px solid #eee", paddingBottom: "8px" }}>Receipt Details</h3>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <tbody>
+                <tr><td style={{ padding: "4px 0", fontWeight: 600, width: "140px" }}>Receipt #:</td><td>{receipt.receipt_number}</td></tr>
+                <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Date:</td><td>{new Date(receipt.receipt_date).toLocaleDateString("en-GB")}</td></tr>
+                <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Payment Method:</td><td>{getMethodLabel(receipt.payment_method)}</td></tr>
+                <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Reference:</td><td>{receipt.transaction_reference || "—"}</td></tr>
+                {payment?.tron_tx_id && (
+                  <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>TRX TXID:</td><td style={{ fontFamily: "monospace", fontSize: "11px" }}>{payment.tron_tx_id}</td></tr>
+                )}
+              </tbody>
+            </table>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <span style={{ color: "#666" }}>Customer:</span>
-            <strong>{receipt.customer_name} {receipt.customer_company ? `(${receipt.customer_company})` : ""}</strong>
+          <div style={{ flex: 1, minWidth: "250px", textAlign: "right" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "16px", color: "#1E3A5F", borderBottom: "1px solid #eee", paddingBottom: "8px" }}>Business Details</h3>
+            <div style={{ fontSize: "13px", lineHeight: "1.6" }}>
+              <div style={{ fontWeight: 600, fontSize: "15px" }}>{settings?.business_name || "Business"}</div>
+              {settings?.business_address && <div>{settings.business_address}</div>}
+              {settings?.phone && <div>Phone: {settings.phone}</div>}
+              {settings?.email && <div>Email: {settings.email}</div>}
+              {settings?.tax_registration_number && <div>Tax #: {settings.tax_registration_number}</div>}
+            </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <span style={{ color: "#666" }}>Payment Method:</span>
-            <strong>{getMethodLabel(receipt.payment_method)}</strong>
-          </div>
-          {receipt.payment_reference && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ color: "#666" }}>Reference:</span>
-              <strong>{receipt.payment_reference}</strong>
-            </div>
-          )}
-          {receipt.tron_tx_id && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, wordBreak: "break-all" }}>
-              <span style={{ color: "#666" }}>TRX TXID:</span>
-              <strong style={{ fontFamily: "monospace", fontSize: 11 }}>{receipt.tron_tx_id}</strong>
-            </div>
-          )}
-          {invoice && (
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ color: "#666" }}>Invoice #:</span>
-              <strong>{invoice.invoice_number}</strong>
-            </div>
-          )}
         </div>
 
-        {/* Amount */}
-        <div style={{
-          background: "#f0f4f8",
-          border: "2px solid #1E3A5F",
-          borderRadius: 8,
-          padding: 20,
-          marginBottom: 24,
-          textAlign: "center"
-        }}>
-          <p style={{ margin: "0 0 8px", fontSize: 14, color: "#666" }}>AMOUNT RECEIVED</p>
-          <p style={{ margin: 0, fontSize: 28, fontWeight: "bold", color: "#006600" }}>
-            {formatMoney(receipt.amount, receipt.currency)}
+        {/* Customer & Invoice Info */}
+        <div style={{ marginBottom: "24px", padding: "16px", background: "#f8f9fa", borderRadius: "8px" }}>
+          <h3 style={{ margin: "0 0 12px", fontSize: "16px", color: "#1E3A5F" }}>Customer & Invoice</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "16px" }}>
+            <div style={{ flex: 1, minWidth: "200px" }}>
+              <p style={{ margin: 0, fontWeight: 600, fontSize: "15px" }}>{receipt.customer_name}</p>
+            </div>
+            {invoice && (
+              <div style={{ flex: 1, minWidth: "200px", textAlign: "right" }}>
+                <p style={{ margin: 0, fontWeight: 600 }}>Invoice: <a href={`/account/business/invoices/${invoice.id}`} style={{ color: "#1E3A5F" }}>{invoice.invoice_number}</a></p>
+                <p style={{ margin: "4px 0 0", color: "#666" }}>Invoice Date: {new Date(invoice.invoice_date).toLocaleDateString("en-GB")}</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Amount Received - Prominent */}
+        <div style={{ textAlign: "center", marginBottom: "24px", padding: "20px", background: "#e8f5e9", borderRadius: "8px" }}>
+          <p style={{ margin: "0 0 8px", fontSize: "14px", color: "#2e7d32", textTransform: "uppercase", letterSpacing: "1px" }}>Amount Received</p>
+          <p style={{ margin: 0, fontSize: "36px", fontWeight: 700, color: "#1b5e20" }}>
+            {formatMoney(receipt.amount_received, invoice?.currency || "PKR")}
           </p>
         </div>
 
-        {/* Invoice Details */}
+        {/* Invoice Breakdown */}
         {invoice && (
-          <div style={{ marginBottom: 24, padding: 16, background: "#fafafa", borderRadius: 8, border: "1px solid #eee" }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#1E3A5F", borderBottom: "1px solid #ddd", paddingBottom: 8 }}>
-              Applied to Invoice
-            </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11 }}>
-              <div><span style={{ color: "#666" }}>Invoice #:</span> <strong>{invoice.invoice_number}</strong></div>
-              <div><span style={{ color: "#666" }}>Invoice Date:</span> <strong>{new Date(invoice.invoice_date).toLocaleDateString("en-GB")}</strong></div>
-              <div><span style={{ color: "#666" }}>Invoice Total:</span> <strong>{formatMoney(invoice.total_amount, invoice.currency)}</strong></div>
-              <div><span style={{ color: "#666" }}>Outstanding:</span> <strong style={{ color: "#CC0000" }}>{formatMoney(invoice.outstanding_amount, invoice.currency)}</strong></div>
+          <div style={{ marginBottom: "24px" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "16px", color: "#1E3A5F", borderBottom: "1px solid #eee", paddingBottom: "8px" }}>Applied to Invoice</h3>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ background: "#1E3A5F", color: "white" }}>
+                  <th style={{ padding: "10px 8px", textAlign: "left" }}>Description</th>
+                  <th style={{ padding: "10px 8px", textAlign: "right" }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: "1px solid #eee" }}>
+                  <td style={{ padding: "8px" }}>Invoice Total ({invoice.invoice_number})</td>
+                  <td style={{ padding: "8px", textAlign: "right" }}>{formatMoney(invoice.grand_total, invoice.currency)}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid #eee" }}>
+                  <td style={{ padding: "8px" }}>Previous Balance</td>
+                  <td style={{ padding: "8px", textAlign: "right" }}>{formatMoney(invoice.previous_balance, invoice.currency)}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid #eee" }}>
+                  <td style={{ padding: "8px", fontWeight: 600 }}>Amount Received (This Receipt)</td>
+                  <td style={{ padding: "8px", textAlign: "right", fontWeight: 600, color: "#006600" }}>{formatMoney(receipt.amount_received, invoice.currency)}</td>
+                </tr>
+                <tr>
+                  <td style={{ padding: "8px", fontWeight: 600 }}>Remaining Balance (at issuance)</td>
+                  <td style={{ padding: "8px", textAlign: "right", fontWeight: 600 }}>{formatMoney(receipt.remaining_balance, invoice.currency)}</td>
+                </tr>
+                {Math.abs((invoice.remaining_balance || 0) - receipt.remaining_balance) > 0.005 && (
+                  <tr>
+                    <td style={{ padding: "8px", fontSize: "12px", color: "#666" }}>Current Invoice Balance</td>
+                    <td style={{ padding: "8px", textAlign: "right", fontSize: "12px", color: "#666" }}>{formatMoney(invoice.remaining_balance, invoice.currency)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Payment Details */}
+        {payment && (
+          <div style={{ marginBottom: "24px", padding: "16px", background: "#f8f9fa", borderRadius: "8px" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "16px", color: "#1E3A5F" }}>Payment Details</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#666", textTransform: "uppercase" }}>Method</label>
+                <div style={{ fontWeight: 600 }}>{getMethodLabel(payment.payment_method)}</div>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#666", textTransform: "uppercase" }}>Amount</label>
+                <div style={{ fontWeight: 600 }}>{formatMoney(payment.amount, invoice?.currency || "PKR")}</div>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#666", textTransform: "uppercase" }}>Date</label>
+                <div>{new Date(payment.payment_date).toLocaleDateString("en-GB")}</div>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "#666", textTransform: "uppercase" }}>Reference</label>
+                <div>{payment.transaction_reference || "—"}</div>
+              </div>
+              {payment.tron_tx_id && (
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <label style={{ display: "block", fontSize: "12px", color: "#666", textTransform: "uppercase" }}>TRON Transaction ID</label>
+                  <div style={{ fontFamily: "monospace", fontSize: "12px" }}>{payment.tron_tx_id}</div>
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* Payment Account Details */}
-        {paymentAccount && (
-          <div style={{ marginBottom: 24, padding: 16, background: "#fafafa", borderRadius: 8, border: "1px solid #eee" }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#1E3A5F", borderBottom: "1px solid #ddd", paddingBottom: 8 }}>
-              Payment Received To
-            </h3>
-            <div style={{ fontSize: 11 }}>
-              {receipt.payment_method === "bank_transfer" && (
-                <>
-                  <div><strong>{paymentAccount.account_title}</strong></div>
-                  <div>{paymentAccount.bank_name}</div>
-                  <div>Account: {paymentAccount.account_number}</div>
-                  {paymentAccount.iban && <div>IBAN: {paymentAccount.iban}</div>}
-                </>
-              )}
-              {receipt.payment_method === "easypaisa" && (
-                <>
-                  <div><strong>{paymentAccount.account_title}</strong></div>
-                  <div>Easypaisa: {paymentAccount.account_number}</div>
-                  {paymentAccount.iban && <div>CNIC: {paymentAccount.iban}</div>}
-                </>
-              )}
-              {receipt.payment_method === "tron" && (
-                <>
-                  <div><strong>TRON Wallet:</strong> {paymentAccount.account_number}</div>
-                  <div>Network: TRON Mainnet (TRX only)</div>
-                  {receipt.tron_tx_id && <div style={{ fontFamily: "monospace", fontSize: 10 }}>TXID: {receipt.tron_tx_id}</div>}
-                </>
-              )}
+        {/* Notes & Signatory */}
+        <div style={{ marginBottom: "24px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "20px" }}>
+          <div style={{ flex: 1, minWidth: "250px" }}>
+            {receipt.notes && (
+              <>
+                <h4 style={{ margin: "0 0 8px", fontSize: "14px", color: "#1E3A5F" }}>Notes</h4>
+                <p style={{ margin: 0, fontSize: "13px", color: "#666", whiteSpace: "pre-wrap" }}>{receipt.notes}</p>
+              </>
+            )}
+          </div>
+          <div style={{ flex: 1, minWidth: "250px", textAlign: "right" }}>
+            <h4 style={{ margin: "0 0 8px", fontSize: "14px", color: "#1E3A5F" }}>Authorised Signatory</h4>
+            <div style={{ borderTop: "1px solid #ccc", width: "200px", marginLeft: "auto", paddingTop: "40px" }}>
+              <div style={{ fontWeight: 600 }}>{receipt.authorised_signatory || "______________________"}</div>
+              <div style={{ fontSize: "12px", color: "#666" }}>Signature</div>
             </div>
           </div>
-        )}
-
-        {/* Notes */}
-        {receipt.notes && (
-          <div style={{ marginBottom: 24, padding: 12, background: "#fff3e0", borderRadius: 8, borderLeft: "4px solid #ff9800" }}>
-            <strong style={{ fontSize: 11, color: "#e65100" }}>Notes:</strong>
-            <p style={{ margin: "4px 0 0", fontSize: 11, color: "#5d4037" }}>{receipt.notes}</p>
-          </div>
-        )}
-
-        {/* Footer */}
-        <div style={{ textAlign: "center", fontSize: 10, color: "#999", borderTop: "1px solid #eee", paddingTop: 16 }}>
-          <p style={{ margin: "0 0 8px" }}>This is a computer-generated receipt. No signature required.</p>
-          <p style={{ margin: 0, fontWeight: "bold", color: "#1E3A5F" }}>Thank you for your payment!</p>
         </div>
 
-        {/* Print button - hidden when printing */}
-        <div className="print-only-hidden" style={{ textAlign: "center", marginTop: 24 }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => window.print()}
-            style={{ padding: "12px 32px", fontSize: 14 }}
-          >
-            Print / Save as PDF
-          </button>
+        {/* Footer */}
+        <div style={{ textAlign: "center", paddingTop: "20px", borderTop: "1px solid #eee", color: "#999", fontSize: "12px" }}>
+          <p style={{ margin: 0 }}>This is a computer-generated receipt.</p>
+          {settings?.footer_text && <p style={{ margin: "8px 0 0" }}>{settings.footer_text}</p>}
         </div>
       </div>
 
       <style jsx>{`
         @media print {
-          .print-only-hidden {
+          .print-receipt {
+            padding: 0;
+            max-width: none;
+          }
+          .btn, .dashboard-shell header, .dashboard-shell nav, .dashboard-shell .actions {
             display: none !important;
           }
-          .dash-topbar, .dash-sidebar, .dash-footer {
-            display: none !important;
-          }
-          .dash-main {
-            margin-left: 0 !important;
+          .dashboard-shell main {
             padding: 0 !important;
-          }
-          .receipt-print {
-            padding: 0 !important;
-          }
-          @page {
-            margin: 15mm;
-            size: A5;
           }
         }
       `}</style>
     </DashboardShell>
+  );
+}
+
+export default function ReceiptPrintPage({ 
+  params, 
+}: { 
+  params: Promise<{ id: string }>; 
+}) {
+  return (
+    <SubscriptionGate title="Print Receipt">
+      <ReceiptPrintPageInner params={params} />
+    </SubscriptionGate>
   );
 }

@@ -3,16 +3,34 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { BusinessSettings, BusinessPaymentAccount } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { isValidTimeZone, resolveWorkspaceTimeZone } from "@/lib/business/dates";
 
-export default function BusinessSettingsPage() {
-  const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
+const WORKSPACE_TIMEZONES = [
+  "Asia/Karachi",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Asia/Riyadh",
+  "America/New_York",
+  "America/Toronto",
+  "Europe/London",
+  "Europe/Berlin",
+  "Europe/Paris",
+  "Australia/Sydney",
+  "UTC",
+];
+
+function BusinessSettingsPageInner() {
+  const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner"; country_code?: string | null } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [paymentAccounts, setPaymentAccounts] = useState<BusinessPaymentAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // True only once Migration 0010 has added business_settings.timezone.
+  const [timezoneSupported, setTimezoneSupported] = useState(false);
   const [activeTab, setActiveTab] = useState<"business" | "payments">("business");
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
@@ -27,6 +45,7 @@ export default function BusinessSettingsPage() {
     authorised_signatory_name: "",
     authorised_signatory_title: "",
     default_currency: "PKR",
+    timezone: "Asia/Karachi",
     invoice_prefix: "INV",
     tax_enabled: true,
     default_tax_percentage: 0,
@@ -65,7 +84,7 @@ export default function BusinessSettingsPage() {
       // Get profile
       const { data: profileData } = await supabase
         .from("profiles")
-        .select("full_name, company_name, email, role")
+        .select("full_name, company_name, email, role, country_code")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -94,6 +113,9 @@ export default function BusinessSettingsPage() {
 
       if (settingsData) {
         setSettings(settingsData as any);
+        const hasTimezone = Object.prototype.hasOwnProperty.call(settingsData, "timezone");
+        setTimezoneSupported(hasTimezone);
+        const browserTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC";
         setFormData({
           business_name: settingsData.business_name,
           business_address: settingsData.business_address || "",
@@ -105,6 +127,12 @@ export default function BusinessSettingsPage() {
           authorised_signatory_name: settingsData.authorised_signatory_name || "",
           authorised_signatory_title: settingsData.authorised_signatory_title || "",
           default_currency: settingsData.default_currency,
+          timezone: (settingsData as { timezone?: string | null }).timezone
+            || resolveWorkspaceTimeZone({
+              currency: settingsData.default_currency,
+              userCountryCode: profileData?.country_code,
+            })
+            || browserTz || "UTC",
           invoice_prefix: settingsData.invoice_prefix,
           tax_enabled: settingsData.tax_enabled,
           default_tax_percentage: settingsData.default_tax_percentage,
@@ -140,23 +168,36 @@ export default function BusinessSettingsPage() {
       if (!user) throw new Error("Not authenticated");
 
       if (settings) {
-        // Update existing
+        // Update existing. Include timezone only when the column exists
+        // (Migration 0010); otherwise this save keeps working unchanged.
+        const { timezone, ...rest } = formData;
+        if (timezoneSupported && !isValidTimeZone(timezone)) {
+          throw new Error("Please select a valid workspace timezone");
+        }
+        const updatePayload: Record<string, unknown> = {
+          ...rest,
+          updated_at: new Date().toISOString(),
+        };
+        if (timezoneSupported) updatePayload.timezone = timezone;
         const { error } = await supabase
           .from("business_settings")
-          .update({
-            ...formData,
-            updated_at: new Date().toISOString(),
-          })
+          .update(updatePayload)
           .eq("user_id", user.id);
 
         if (error) throw error;
       } else {
-        // Create new
+        // Create new. Include timezone only when the 0010 column exists so the
+        // form still works on pre-migration staging.
+        const { timezone, ...rest } = formData;
+        if (timezoneSupported && !isValidTimeZone(timezone)) {
+          throw new Error("Please select a valid workspace timezone");
+        }
         const { error } = await supabase
           .from("business_settings")
           .insert({
             user_id: user.id,
-            ...formData,
+            ...rest,
+            ...(timezoneSupported ? { timezone } : {}),
           });
 
         if (error) throw error;
@@ -373,6 +414,24 @@ export default function BusinessSettingsPage() {
                   <option value="EUR">EUR - Euro</option>
                   <option value="GBP">GBP - British Pound</option>
                 </select>
+              </div>
+              <div className="form-group">
+                <label>Workspace Timezone</label>
+                <select
+                  name="timezone"
+                  value={formData.timezone}
+                  onChange={(e) => setFormData({ ...formData, timezone: e.target.value })}
+                  disabled={!timezoneSupported}
+                >
+                  {Array.from(new Set([formData.timezone, ...WORKSPACE_TIMEZONES].filter(Boolean))).map((tz) => (
+                    <option key={tz} value={tz}>{tz}</option>
+                  ))}
+                </select>
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {timezoneSupported
+                    ? "Used for payment dates and \"today\" defaults. Takes priority over profile country and invoice currency."
+                    : "Workspace timezone becomes editable after database migration 0010 is approved and applied."}
+                </span>
               </div>
             </div>
             <div className="form-row">
@@ -789,5 +848,13 @@ export default function BusinessSettingsPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+export default function BusinessSettingsPage() {
+  return (
+    <SubscriptionGate title="Business Settings">
+      <BusinessSettingsPageInner />
+    </SubscriptionGate>
   );
 }

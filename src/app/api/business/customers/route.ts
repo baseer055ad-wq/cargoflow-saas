@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
+import { checkBusinessAccess, subscriptionGateResponse } from "@/lib/business/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,6 +10,12 @@ export async function GET() {
   const context = await getAuthContext();
   if (!context.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
   }
 
   const supabase = await createClient();
@@ -29,6 +36,12 @@ export async function POST(request: Request) {
   const context = await getAuthContext();
   if (!context.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
   }
 
   const body = await request.json();

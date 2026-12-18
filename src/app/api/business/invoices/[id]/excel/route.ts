@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { checkBusinessAccessForUser, subscriptionGateResponse } from "@/lib/business/access";
 import { generateInvoiceExcel } from "@/lib/business/invoice-excel";
 
 export async function GET(
@@ -16,6 +17,12 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    // Subscription entitlement gate (Business & Retail requires an active subscription)
+    const subscriptionGate = await checkBusinessAccessForUser(supabase, user);
+    if (!subscriptionGate.allowed) {
+      return subscriptionGateResponse(subscriptionGate);
+    }
+
     // Get invoice with lines
     const { data: invoice, error: invoiceError } = await supabase
       .from("sales_invoices")
@@ -28,12 +35,12 @@ export async function GET(
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
 
-    // Get invoice lines
+    // Get invoice lines - order by line_number (not line_order - that column doesn't exist)
     const { data: lines, error: linesError } = await supabase
       .from("sales_invoice_lines")
       .select("*")
       .eq("invoice_id", id)
-      .order("line_order", { ascending: true });
+      .order("line_number", { ascending: true });
 
     if (linesError) {
       return NextResponse.json({ error: "Failed to load invoice lines" }, { status: 500 });
@@ -50,12 +57,14 @@ export async function GET(
       return NextResponse.json({ error: "Business settings not configured" }, { status: 400 });
     }
 
-    // Prepare data for Excel generation
+    // Prepare data for Excel generation - include product_name, sku for proper display
     const excelData = {
       invoice: invoice as any,
       settings: settings as any,
       lines: (lines || []).map(line => ({
         description: line.description,
+        product_name: line.product_name,
+        sku: line.sku,
         quantity: line.quantity,
         unit: line.unit,
         unit_price: line.unit_price,

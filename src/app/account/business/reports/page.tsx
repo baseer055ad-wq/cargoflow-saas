@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import { formatMoney } from "@/lib/utils";
+import { getPaymentMethodLabel } from "@/lib/business/payment-methods";
+
+function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 interface SalesReport {
   period: string;
@@ -39,7 +45,7 @@ interface PaymentReport {
   total_amount: number;
 }
 
-export default function ReportsPage() {
+function ReportsPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,102 +98,99 @@ export default function ReportsPage() {
       // Get business settings for currency
       const { data: settings } = await supabase
         .from("business_settings")
-        .select("base_currency")
+        .select("default_currency")
         .eq("user_id", user.id)
         .maybeSingle();
 
-      if (settings?.base_currency) {
-        setCurrency(settings.base_currency);
+      if (settings?.default_currency) {
+        setCurrency(settings.default_currency);
       }
 
       // Set default date range (last 30 days)
       const today = new Date();
       const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
-      setDateRange({
-        from: thirtyDaysAgo.toISOString().split("T")[0],
-        to: today.toISOString().split("T")[0],
-      });
+      const range = {
+        from: localDateStr(thirtyDaysAgo),
+        to: localDateStr(today),
+      };
+      setDateRange(range);
 
-      await loadReports();
+      await loadReports(range);
       setLoading(false);
     }
 
     loadData();
   }, []);
 
-  const loadReports = async () => {
+  const loadReports = async (range?: { from: string; to: string }) => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    const { from, to } = dateRange;
+    const { from, to } = range ?? dateRange;
     if (!from || !to) return;
 
     // Load all reports in parallel
     await Promise.all([
-      loadSalesReport(),
-      loadProductReport(),
-      loadCustomerReport(),
-      loadPaymentReport(),
+      loadSalesReport({ from, to }),
+      loadProductReport({ from, to }),
+      loadCustomerReport({ from, to }),
+      loadPaymentReport({ from, to }),
     ]);
   };
 
-  const loadSalesReport = async () => {
+  const loadSalesReport = async ({ from, to }: { from: string; to: string }) => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    const { from, to } = dateRange;
-
-    // Get invoices in date range
+    // Get non-archived invoices in date range (real column names)
     const { data: invoices } = await supabase
       .from("sales_invoices")
-      .select("invoice_date, total_amount, paid_amount, outstanding_amount, status")
+      .select("invoice_date, grand_total, amount_paid, remaining_balance, payment_status")
       .eq("user_id", user.id)
+      .eq("is_archived", false)
       .gte("invoice_date", from)
       .lte("invoice_date", to)
-      .neq("status", "cancelled")
       .order("invoice_date", { ascending: true });
 
     if (invoices) {
       // Group by period
       const grouped = new Map<string, SalesReport>();
-      invoices.forEach((inv: { invoice_date: string; total_amount: number; paid_amount: number; outstanding_amount: number }) => {
+      invoices.forEach((inv: { invoice_date: string; grand_total: number; amount_paid: number; remaining_balance: number }) => {
         const date = new Date(inv.invoice_date);
         let key = "";
-        if (groupBy === "day") key = date.toISOString().split("T")[0];
+        if (groupBy === "day") key = inv.invoice_date;
         else if (groupBy === "week") {
           const weekStart = new Date(date);
           weekStart.setDate(date.getDate() - date.getDay());
-          key = weekStart.toISOString().split("T")[0];
-        } else if (groupBy === "month") key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-        else if (groupBy === "year") key = `${date.getFullYear()}`;
+          key = localDateStr(weekStart);
+        } else if (groupBy === "month") key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+        else if (groupBy === "year") key = `${date.getUTCFullYear()}`;
 
         if (!grouped.has(key)) {
           grouped.set(key, { period: key, revenue: 0, invoices: 0, avg_invoice: 0, paid: 0, outstanding: 0 });
         }
         const g = grouped.get(key)!;
-        g.revenue += inv.total_amount;
+        g.revenue += inv.grand_total || 0;
         g.invoices += 1;
-        g.paid += inv.paid_amount;
-        g.outstanding += inv.outstanding_amount;
+        g.paid += inv.amount_paid || 0;
+        g.outstanding += inv.remaining_balance || 0;
       });
 
       const reports = Array.from(grouped.values()).map(r => ({
         ...r,
         avg_invoice: r.invoices > 0 ? r.revenue / r.invoices : 0,
-      }));
+      })).sort((a, b) => a.period.localeCompare(b.period));
 
       setSalesReports(reports);
     }
   };
 
-  const loadProductReport = async () => {
+  const loadProductReport = async ({ from, to }: { from: string; to: string }) => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
-
-    const { from, to } = dateRange;
 
     const { data } = await supabase
       .from("sales_invoice_lines")
@@ -198,25 +201,25 @@ export default function ReportsPage() {
         quantity,
         unit_price,
         line_total,
-        sales_invoices!inner(user_id, invoice_date, status)
+        sales_invoices!inner(user_id, invoice_date, is_archived)
       `)
       .eq("sales_invoices.user_id", user.id)
+      .eq("sales_invoices.is_archived", false)
       .gte("sales_invoices.invoice_date", from)
-      .lte("sales_invoices.invoice_date", to)
-      .neq("sales_invoices.status", "cancelled");
+      .lte("sales_invoices.invoice_date", to);
 
     if (data) {
       const productMap = new Map<string, ProductSalesReport>();
       data.forEach((line: any) => {
         const key = line.product_name;
         if (!productMap.has(key)) {
-          productMap.set(key, { 
-            product_name: key, 
-            sku: line.sku || "", 
-            unit: line.unit, 
-            quantity_sold: 0, 
-            revenue: 0, 
-            avg_price: 0 
+          productMap.set(key, {
+            product_name: key,
+            sku: line.sku || "",
+            unit: line.unit,
+            quantity_sold: 0,
+            revenue: 0,
+            avg_price: 0
           });
         }
         const p = productMap.get(key)!;
@@ -232,42 +235,47 @@ export default function ReportsPage() {
     }
   };
 
-  const loadCustomerReport = async () => {
+  const loadCustomerReport = async ({ from, to }: { from: string; to: string }) => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    const { from, to } = dateRange;
-
     const { data: invoices } = await supabase
       .from("sales_invoices")
-      .select("customer_name, company_name, invoice_date, total_amount, paid_amount, outstanding_amount, status")
+      .select("customer_name, customer_company_name, invoice_date, grand_total, amount_paid, remaining_balance")
       .eq("user_id", user.id)
+      .eq("is_archived", false)
       .gte("invoice_date", from)
       .lte("invoice_date", to)
-      .neq("status", "cancelled")
       .order("invoice_date", { ascending: false });
 
     if (invoices) {
       const customerMap = new Map<string, CustomerSalesReport>();
-      invoices.forEach((inv: { customer_name: string; company_name: string | null; total_amount: number; paid_amount: number; outstanding_amount: number; invoice_date: string }) => {
+      invoices.forEach((inv: {
+        customer_name: string;
+        customer_company_name: string | null;
+        invoice_date: string;
+        grand_total: number;
+        amount_paid: number;
+        remaining_balance: number;
+      }) => {
         const key = inv.customer_name;
         if (!customerMap.has(key)) {
-          customerMap.set(key, { 
-            customer_name: key, 
-            company_name: inv.company_name || "", 
-            invoices: 0, 
-            revenue: 0, 
-            paid: 0, 
-            outstanding: 0, 
-            last_invoice: inv.invoice_date 
+          customerMap.set(key, {
+            customer_name: key,
+            company_name: inv.customer_company_name || "",
+            invoices: 0,
+            revenue: 0,
+            paid: 0,
+            outstanding: 0,
+            last_invoice: inv.invoice_date
           });
         }
         const c = customerMap.get(key)!;
         c.invoices += 1;
-        c.revenue += inv.total_amount;
-        c.paid += inv.paid_amount;
-        c.outstanding += inv.outstanding_amount;
+        c.revenue += inv.grand_total || 0;
+        c.paid += inv.amount_paid || 0;
+        c.outstanding += inv.remaining_balance || 0;
         if (new Date(inv.invoice_date) > new Date(c.last_invoice)) {
           c.last_invoice = inv.invoice_date;
         }
@@ -280,19 +288,19 @@ export default function ReportsPage() {
     }
   };
 
-  const loadPaymentReport = async () => {
+  const loadPaymentReport = async ({ from, to }: { from: string; to: string }) => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    const { from, to } = dateRange;
-
+    // Only verified payments count as collected; date filter uses payment_date.
     const { data } = await supabase
       .from("invoice_payments")
-      .select("payment_method, amount, received_date")
+      .select("payment_method, amount, payment_date")
       .eq("user_id", user.id)
-      .gte("received_date", from)
-      .lte("received_date", to);
+      .eq("status", "verified")
+      .gte("payment_date", from)
+      .lte("payment_date", to);
 
     if (data) {
       const methodMap = new Map<string, PaymentReport>();
@@ -303,7 +311,7 @@ export default function ReportsPage() {
         }
         const m = methodMap.get(key)!;
         m.count += 1;
-        m.total_amount += p.amount;
+        m.total_amount += p.amount || 0;
       });
 
       setPaymentReports(Array.from(methodMap.values()).sort((a, b) => b.total_amount - a.total_amount));
@@ -513,7 +521,7 @@ export default function ReportsPage() {
                   <tr key={p.payment_method}>
                     <td>
                       <span className="badge">
-                        {p.payment_method === "bank_transfer" ? "Bank Transfer" : p.payment_method === "easypaisa" ? "Easypaisa" : "TRON/TRX"}
+                        {getPaymentMethodLabel(p.payment_method)}
                       </span>
                     </td>
                     <td style={{ textAlign: "right" }}>{p.count}</td>
@@ -614,7 +622,7 @@ export default function ReportsPage() {
 
       {/* Summary Cards for Sales Report */}
       {reportType === "sales" && salesReports.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginTop: 24 }}>
+        <div className="stats-grid cols-4 mt">
           <div className="stat-card">
             <div className="stat-label">Total Revenue</div>
             <div className="stat-value">{formatMoney(salesReports.reduce((s, r) => s + r.revenue, 0), currency)}</div>
@@ -634,5 +642,13 @@ export default function ReportsPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+export default function ReportsPage() {
+  return (
+    <SubscriptionGate title="Business Reports">
+      <ReportsPageInner />
+    </SubscriptionGate>
   );
 }

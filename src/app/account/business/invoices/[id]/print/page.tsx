@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { SalesInvoice, SalesInvoiceLine, InvoicePayment, PaymentReceipt, BusinessSettings } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -16,13 +17,14 @@ interface InvoiceDetailData {
   settings: BusinessSettings | null;
 }
 
-export default function InvoicePrintPage({ params }: { params: Promise<{ id: string }> }) {
+function InvoicePrintPageInner({ params }: { params: Promise<{ id: string }> }) {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [data, setData] = useState<InvoiceDetailData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedTemplate, setSelectedTemplate] = useState<"standard" | "premium" | "thermal80" | "thermal58">("standard");
+  const [selectedTemplate, setSelectedTemplate] = useState<"standard" | "premium" | "thermal-80mm" | "thermal-58mm">("standard");
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -71,41 +73,60 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
     loadData();
   }, [params]);
 
+  const downloadFile = async (url: string, filename: string, label: string) => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      let detail = `${label} failed (${response.status})`;
+      try {
+        const err = await response.json();
+        if (err?.error) detail = err.error;
+      } catch { /* not JSON */ }
+      throw new Error(detail);
+    }
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  };
+
   const handleDownload = async (template: string) => {
-    if (!data) return;
-    
+    if (!data || busyAction) return;
+    setBusyAction(`pdf-${template}`);
+    setMessage(null);
     try {
-      const response = await fetch(`/api/business/invoices/${data.invoice.id}/pdf?template=${template}`);
-      if (!response.ok) throw new Error("Failed to generate PDF");
-      
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${data.invoice.invoice_number}-${template}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
+      await downloadFile(
+        `/api/business/invoices/${data.invoice.id}/pdf?template=${template}`,
+        `${data.invoice.invoice_number}-${template}.pdf`,
+        "PDF"
+      );
+      setMessage({ text: `PDF (${template}) downloaded successfully`, type: "success" });
     } catch (error: any) {
       setMessage({ text: error.message || "Failed to download PDF", type: "error" });
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleDownloadExcel = async () => {
-    if (!data) return;
-    
+    if (!data || busyAction) return;
+    setBusyAction("excel");
+    setMessage(null);
     try {
-      const response = await fetch(`/api/business/invoices/${data.invoice.id}/excel`);
-      if (!response.ok) throw new Error("Failed to generate Excel");
-      
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${data.invoice.invoice_number}.xlsx`;
-      a.click();
-      window.URL.revokeObjectURL(url);
+      await downloadFile(
+        `/api/business/invoices/${data.invoice.id}/excel`,
+        `${data.invoice.invoice_number}.xlsx`,
+        "Excel"
+      );
+      setMessage({ text: "Excel file downloaded successfully", type: "success" });
     } catch (error: any) {
       setMessage({ text: error.message || "Failed to download Excel", type: "error" });
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -166,25 +187,25 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
               Premium A4
             </button>
             <button
-              className={`btn ${selectedTemplate === "thermal80" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setSelectedTemplate("thermal80")}
+              className={`btn ${selectedTemplate === "thermal-80mm" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setSelectedTemplate("thermal-80mm")}
             >
               80mm Thermal
             </button>
             <button
-              className={`btn ${selectedTemplate === "thermal58" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setSelectedTemplate("thermal58")}
+              className={`btn ${selectedTemplate === "thermal-58mm" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setSelectedTemplate("thermal-58mm")}
             >
               58mm Thermal
             </button>
           </div>
           
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn btn-primary" onClick={() => handleDownload(selectedTemplate)}>
-              Download PDF ({selectedTemplate})
+            <button className="btn btn-primary" onClick={() => handleDownload(selectedTemplate)} disabled={!!busyAction}>
+              {busyAction === `pdf-${selectedTemplate}` ? "Generating PDF…" : `Download PDF (${selectedTemplate})`}
             </button>
-            <button className="btn btn-secondary" onClick={handleDownloadExcel}>
-              Download Excel
+            <button className="btn btn-secondary" onClick={handleDownloadExcel} disabled={!!busyAction}>
+              {busyAction === "excel" ? "Generating Excel…" : "Download Excel"}
             </button>
             <button className="btn btn-secondary" onClick={() => window.print()}>
               Print / Save as PDF
@@ -202,7 +223,7 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
         <div className="invoice-preview" style={{ 
           background: "white", 
           padding: selectedTemplate.includes("thermal") ? "20px" : "40px",
-          maxWidth: selectedTemplate === "thermal80" ? "320px" : selectedTemplate === "thermal58" ? "240px" : "100%",
+          maxWidth: selectedTemplate === "thermal-80mm" ? "320px" : selectedTemplate === "thermal-58mm" ? "240px" : "100%",
           margin: "0 auto",
           boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
           border: selectedTemplate.includes("thermal") ? "1px solid #ddd" : "none",
@@ -234,7 +255,7 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
           {/* Invoice Title */}
           <div style={{ textAlign: "center", marginBottom: selectedTemplate.includes("thermal") ? 16 : 24 }}>
             <h2 style={{ margin: "0 0 4px", color: "#1E3A5F", fontSize: selectedTemplate.includes("thermal") ? 16 : 22, letterSpacing: 1 }}>
-              TAX INVOICE
+              {settings?.tax_registration_number ? "TAX INVOICE" : "INVOICE"}
             </h2>
             <p style={{ margin: 0, fontSize: selectedTemplate.includes("thermal") ? 11 : 14, color: "#666" }}>
               #{invoice.invoice_number}
@@ -446,5 +467,13 @@ export default function InvoicePrintPage({ params }: { params: Promise<{ id: str
         `}</style>
       </div>
     </DashboardShell>
+  );
+}
+
+export default function InvoicePrintPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <SubscriptionGate title="Print Invoice">
+      <InvoicePrintPageInner params={params} />
+    </SubscriptionGate>
   );
 }

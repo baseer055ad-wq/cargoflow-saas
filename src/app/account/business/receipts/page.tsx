@@ -4,46 +4,56 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
-import type { PaymentReceipt, BusinessPaymentAccount } from "@/lib/types";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
+import type { PaymentReceipt } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
+import { getPaymentMethodLabel as getMethodLabel } from "@/lib/business/payment-methods";
 
-export default function ReceiptsPage() {
+interface EnrichedReceipt extends PaymentReceipt {
+  invoice_number?: string | null;
+  invoice_currency?: string | null;
+}
+
+const CORRECTION_FIELDS: { value: string; label: string }[] = [
+  { value: "amount_received", label: "Amount received" },
+  { value: "receipt_date", label: "Receipt date" },
+  { value: "customer_name", label: "Customer name" },
+  { value: "payment_method", label: "Payment method" },
+  { value: "transaction_reference", label: "Transaction reference" },
+  { value: "description", label: "Description" },
+];
+
+function ReceiptsPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
-  const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
+  const [receipts, setReceipts] = useState<EnrichedReceipt[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [editingReceipt, setEditingReceipt] = useState<PaymentReceipt | null>(null);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const [paymentAccounts, setPaymentAccounts] = useState<BusinessPaymentAccount[]>([]);
-  const [filterStatus, setFilterStatus] = useState<"all" | "draft" | "issued" | "cancelled">("all");
 
-  const [formData, setFormData] = useState({
-    invoice_id: "",
-    receipt_number: "",
-    customer_name: "",
-    customer_company: "",
-    amount: 0,
-    currency: "PKR",
-    payment_method: "bank_transfer",
-    payment_account_id: "",
-    payment_reference: "",
-    received_date: new Date().toISOString().split("T")[0],
-    notes: "",
-    status: "draft" as "draft" | "issued" | "cancelled",
+  // Permitted edit (notes / authorised signatory only)
+  const [editingReceipt, setEditingReceipt] = useState<EnrichedReceipt | null>(null);
+  const [editForm, setEditForm] = useState({ notes: "", authorised_signatory: "" });
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Audited financial correction request
+  const [correctingReceipt, setCorrectingReceipt] = useState<EnrichedReceipt | null>(null);
+  const [correctionForm, setCorrectionForm] = useState({
+    field: "amount_received",
+    new_value: "",
+    reason: "",
   });
+  const [submittingCorrection, setSubmittingCorrection] = useState(false);
 
   useEffect(() => {
     async function loadData() {
       const supabase = createClient();
-      
+
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
         window.location.href = "/login";
         return;
       }
 
-      // Get profile
       const { data: profileData } = await supabase
         .from("profiles")
         .select("full_name, company_name, email, role")
@@ -54,7 +64,6 @@ export default function ReceiptsPage() {
         setProfile(profileData as any);
       }
 
-      // Get subscription
       const { data: subData } = await supabase
         .from("subscriptions")
         .select("plan, status, expires_at")
@@ -66,206 +75,144 @@ export default function ReceiptsPage() {
         setSubscription(subData as any);
       }
 
-      // Get payment accounts
-      const { data: accountsData } = await supabase
-        .from("business_payment_accounts")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .order("display_order", { ascending: true });
-
-      if (accountsData) {
-        setPaymentAccounts(accountsData as any);
-      }
-
-      // Get receipts
       await loadReceipts();
-
       setLoading(false);
     }
 
     loadData();
-  }, [filterStatus]);
+  }, []);
 
   const loadReceipts = async () => {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    let query = supabase
+    const { data: receiptsData, error } = await supabase
       .from("payment_receipts")
-      .select("*")
+      .select(`
+        *,
+        sales_invoices!left (invoice_number, currency)
+      `)
       .eq("user_id", user.id)
       .order("created_at", { ascending: false });
 
-    if (filterStatus !== "all") {
-      query = query.eq("status", filterStatus);
+    if (error) {
+      setMessage({ text: error.message, type: "error" });
+      return;
     }
 
-    const { data: receiptsData } = await query;
     if (receiptsData) {
-      setReceipts(receiptsData as any);
-    }
-  };
-
-  const resetForm = () => {
-    setFormData({
-      invoice_id: "",
-      receipt_number: "",
-      customer_name: "",
-      customer_company: "",
-      amount: 0,
-      currency: "PKR",
-      payment_method: "bank_transfer",
-      payment_account_id: "",
-      payment_reference: "",
-      received_date: new Date().toISOString().split("T")[0],
-      notes: "",
-      status: "draft",
-    });
-    setEditingReceipt(null);
-  };
-
-  const openModal = (receipt?: PaymentReceipt) => {
-    if (receipt) {
-      setEditingReceipt(receipt);
-      setFormData({
-        invoice_id: receipt.invoice_id || "",
-        receipt_number: receipt.receipt_number,
-        customer_name: receipt.customer_name,
-        customer_company: receipt.customer_company || "",
-        amount: receipt.amount || receipt.amount_received || 0,
-        currency: receipt.currency || "PKR",
-        payment_method: receipt.payment_method,
-        payment_account_id: receipt.payment_account_id || "",
-        payment_reference: receipt.payment_reference || receipt.transaction_reference || "",
-        received_date: (receipt.received_date || receipt.receipt_date || new Date().toISOString()).split("T")[0],
-        notes: receipt.notes || "",
-        status: (receipt.status as "draft" | "issued" | "cancelled") || "draft",
-      });
-    } else {
-      resetForm();
-      // Auto-generate receipt number
-      const nextNum = receipts.length + 1;
-      setFormData(prev => ({
-        ...prev,
-        receipt_number: `RCP-${new Date().getFullYear()}-${String(nextNum).padStart(4, "0")}`,
+      const enriched: EnrichedReceipt[] = receiptsData.map((r: any) => ({
+        ...r,
+        invoice_number: r.sales_invoices?.invoice_number || null,
+        invoice_currency: r.sales_invoices?.currency || null,
       }));
+      setReceipts(enriched);
     }
-    setShowModal(true);
   };
 
-  const closeModal = () => {
-    setShowModal(false);
-    resetForm();
+  const openEditModal = (receipt: EnrichedReceipt) => {
+    setEditingReceipt(receipt);
+    setEditForm({
+      notes: receipt.notes || "",
+      authorised_signatory: receipt.authorised_signatory || "",
+    });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!formData.customer_name.trim()) {
-      setMessage({ text: "Customer name is required", type: "error" });
-      return;
-    }
-    if (formData.amount <= 0) {
-      setMessage({ text: "Amount must be greater than 0", type: "error" });
-      return;
-    }
-
+    if (!editingReceipt) return;
+    setSavingEdit(true);
     try {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Not authenticated");
 
-      // Get business settings
-      const { data: settings } = await supabase
-        .from("business_settings")
-        .select("id")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (!settings) throw new Error("Business settings not configured");
-
-      // If issuing, generate receipt number if not set
-      let receiptNumber = formData.receipt_number;
-      if (formData.status === "issued" && !receiptNumber) {
-        const { count } = await supabase
-          .from("payment_receipts")
-          .select("*", { count: "exact", head: true })
-          .eq("user_id", user.id);
-        receiptNumber = `RCP-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, "0")}`;
-      }
-
-      let result;
-      if (editingReceipt) {
-        const { error } = await supabase
-          .from("payment_receipts")
-          .update({
-            ...formData,
-            receipt_number: receiptNumber,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", editingReceipt.id)
-          .eq("user_id", user.id);
-
-        if (error) throw error;
-        result = { ...editingReceipt, ...formData, receipt_number: receiptNumber };
-      } else {
-        const { data, error } = await supabase
-          .from("payment_receipts")
-          .insert({
-            user_id: user.id,
-            business_settings_id: settings.id,
-            ...formData,
-            receipt_number: receiptNumber,
-          })
-          .select()
-          .single();
-
-        if (error) throw error;
-        result = data;
-      }
-
-      setMessage({ text: editingReceipt ? "Receipt updated" : "Receipt created", type: "success" });
-      closeModal();
-      await loadReceipts();
-    } catch (error: any) {
-      setMessage({ text: error.message || "Failed to save receipt", type: "error" });
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this receipt? This cannot be undone.")) return;
-
-    try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      
+      // Only notes and authorised_signatory are permitted to change on an
+      // issued receipt; the DB guard rejects any other field and records an
+      // audit event automatically.
       const { error } = await supabase
         .from("payment_receipts")
-        .delete()
-        .eq("id", id)
-        .eq("user_id", user?.id);
+        .update({
+          notes: editForm.notes.trim() ? editForm.notes : null,
+          authorised_signatory: editForm.authorised_signatory.trim()
+            ? editForm.authorised_signatory
+            : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editingReceipt.id)
+        .eq("user_id", user.id);
 
       if (error) throw error;
 
-      setMessage({ text: "Receipt deleted", type: "success" });
-      setReceipts(prev => prev.filter(r => r.id !== id));
+      setMessage({ text: "Receipt notes / signatory updated and audited", type: "success" });
+      setEditingReceipt(null);
+      await loadReceipts();
     } catch (error: any) {
-      setMessage({ text: error.message || "Failed to delete", type: "error" });
+      setMessage({ text: error.message || "Failed to update receipt", type: "error" });
+    } finally {
+      setSavingEdit(false);
     }
   };
 
-  const handlePrint = (receipt: PaymentReceipt) => {
-    // Open print dialog for the receipt
+  const openCorrectionModal = (receipt: EnrichedReceipt) => {
+    setCorrectingReceipt(receipt);
+    setCorrectionForm({ field: "amount_received", new_value: "", reason: "" });
+  };
+
+  const handleRequestCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctingReceipt) return;
+    if (!correctionForm.new_value.trim()) {
+      setMessage({ text: "Enter the corrected value", type: "error" });
+      return;
+    }
+    if (!correctionForm.reason.trim()) {
+      setMessage({ text: "A reason is required", type: "error" });
+      return;
+    }
+
+    setSubmittingCorrection(true);
+    try {
+      const supabase = createClient();
+      const requestedChanges: Record<string, string> = {};
+      requestedChanges[correctionForm.field] =
+        correctionForm.field === "amount_received"
+          ? String(Number(correctionForm.new_value))
+          : correctionForm.new_value.trim();
+
+      const { data: rpcResult, error } = await supabase.rpc("request_receipt_correction", {
+        p_receipt_id: correctingReceipt.id,
+        p_reason: correctionForm.reason.trim(),
+        p_requested_changes: requestedChanges,
+      });
+
+      if (error) throw error;
+      if (!rpcResult?.success) {
+        throw new Error(rpcResult?.error || "Failed to submit correction request");
+      }
+
+      setMessage({
+        text: "Correction request submitted for review. Issued receipts are never edited or deleted directly.",
+        type: "success",
+      });
+      setCorrectingReceipt(null);
+    } catch (error: any) {
+      setMessage({ text: error.message || "Failed to submit correction request", type: "error" });
+    } finally {
+      setSubmittingCorrection(false);
+    }
+  };
+
+  const handlePrint = (receipt: EnrichedReceipt) => {
     window.open(`/account/business/receipts/${receipt.id}/print`, "_blank");
   };
 
-  const handleDownloadPDF = async (receipt: PaymentReceipt) => {
+  const handleDownloadPDF = async (receipt: EnrichedReceipt) => {
     try {
       const response = await fetch(`/api/business/receipts/${receipt.id}/pdf`);
       if (!response.ok) throw new Error("Failed to generate PDF");
-      
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -278,11 +225,11 @@ export default function ReceiptsPage() {
     }
   };
 
-  const handleDownloadExcel = async (receipt: PaymentReceipt) => {
+  const handleDownloadExcel = async (receipt: EnrichedReceipt) => {
     try {
       const response = await fetch(`/api/business/receipts/${receipt.id}/excel`);
       if (!response.ok) throw new Error("Failed to generate Excel");
-      
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -295,23 +242,6 @@ export default function ReceiptsPage() {
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const badges: Record<string, string> = {
-      draft: "status-badge draft",
-      issued: "status-badge issued",
-      cancelled: "status-badge cancelled",
-    };
-    return badges[status] || "status-badge";
-  };
-
-  const getMethodLabel = (method: string) => {
-    const labels: Record<string, string> = {
-      bank_transfer: "Bank Transfer",
-      easypaisa: "Easypaisa",
-      tron_trx: "TRON/TRX",
-    };
-    return labels[method] || method;
-  };
 
   if (loading) {
     return (
@@ -330,12 +260,7 @@ export default function ReceiptsPage() {
       profile={profile!}
       subscription={subscription}
       title="Payment Receipts"
-      subtitle="Manage payment receipts for your invoices"
-      actions={
-        <button className="btn btn-primary" onClick={() => openModal()}>
-          + New Receipt
-        </button>
-      }
+      subtitle="Issued receipts for your verified payments"
     >
       {message && (
         <div className={`alert alert-${message.type}`} style={{ marginBottom: 20 }}>
@@ -343,17 +268,10 @@ export default function ReceiptsPage() {
         </div>
       )}
 
-      <div style={{ marginBottom: 20, display: "flex", gap: 12, flexWrap: "wrap" }}>
-        {["all", "draft", "issued", "cancelled"].map(status => (
-          <button
-            key={status}
-            className={`btn ${filterStatus === status ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setFilterStatus(status as any)}
-            style={{ textTransform: "capitalize" }}
-          >
-            {status} ({receipts.filter(r => filterStatus === "all" ? true : r.status === status).length})
-          </button>
-        ))}
+      <div className="alert" style={{ marginBottom: 20 }}>
+        Receipts are issued automatically when a payment is verified. Issued receipts cannot be
+        deleted, and financial fields cannot be edited directly. You may update notes and the
+        authorised signatory, or submit an audited correction request for amounts or dates.
       </div>
 
       <div className="table-responsive">
@@ -366,7 +284,7 @@ export default function ReceiptsPage() {
               <th style={{ textAlign: "right" }}>Amount</th>
               <th>Method</th>
               <th>Reference</th>
-              <th>Status</th>
+              <th>Invoice</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -374,7 +292,7 @@ export default function ReceiptsPage() {
             {receipts.length === 0 ? (
               <tr>
                 <td colSpan={8} style={{ textAlign: "center", padding: 40 }}>
-                  No receipts yet. Click "New Receipt" to create your first payment receipt.
+                  No receipts yet. Receipts are generated automatically when you verify a payment on an invoice.
                 </td>
               </tr>
             ) : (
@@ -382,56 +300,34 @@ export default function ReceiptsPage() {
                 <tr key={receipt.id}>
                   <td>
                     <strong>{receipt.receipt_number}</strong>
-                    {receipt.invoice_id && (
-                      <div className="text-muted" style={{ fontSize: 12 }}>
-                        Invoice: {receipt.invoice_id}
-                      </div>
-                    )}
                   </td>
-                  <td>{new Date(receipt.received_date || receipt.receipt_date).toLocaleDateString()}</td>
-                  <td>
-                    {receipt.customer_name}
-                    {receipt.customer_company && (
-                      <div className="text-muted" style={{ fontSize: 12 }}>
-                        {receipt.customer_company}
-                      </div>
-                    )}
-                  </td>
+                  <td>{new Date(receipt.receipt_date).toLocaleDateString()}</td>
+                  <td>{receipt.customer_name}</td>
                   <td style={{ textAlign: "right" }}>
-                    {formatMoney(receipt.amount || receipt.amount_received, receipt.currency || "PKR")}
+                    {formatMoney(receipt.amount_received, receipt.invoice_currency || "PKR")}
                   </td>
                   <td>
                     <span className="badge">{getMethodLabel(receipt.payment_method)}</span>
                   </td>
-                  <td>{receipt.payment_reference || receipt.transaction_reference || "-"}</td>
+                  <td>{receipt.transaction_reference || "-"}</td>
                   <td>
-                    <span className={getStatusBadge(receipt.status || "draft")}>
-                      {(receipt.status || "draft").charAt(0).toUpperCase() + (receipt.status || "draft").slice(1)}
-                    </span>
+                    {receipt.invoice_number ? (
+                      <Link href={`/account/business/invoices/${receipt.invoice_id}`} className="text-primary">
+                        {receipt.invoice_number}
+                      </Link>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
                   </td>
                   <td>
                     <div className="action-buttons">
+                      <Link href={`/account/business/receipts/${receipt.id}`} className="btn btn-sm btn-secondary">View</Link>
                       <Link href={`/account/business/receipts/${receipt.id}/print`} className="btn btn-sm btn-secondary">Preview</Link>
-                      <button className="btn btn-sm" onClick={() => openModal(receipt)}>Edit</button>
                       <button className="btn btn-sm btn-secondary" onClick={() => handlePrint(receipt)}>Print</button>
                       <button className="btn btn-sm btn-secondary" onClick={() => handleDownloadPDF(receipt)}>PDF</button>
                       <button className="btn btn-sm btn-secondary" onClick={() => handleDownloadExcel(receipt)}>Excel</button>
-                      {(receipt.status || "draft") === "draft" && (
-                        <button 
-                          className="btn btn-sm btn-primary" 
-                          onClick={(e) => {
-                            e.preventDefault();
-                            // Quick issue action
-                            if (confirm("Mark as issued?")) {
-                              // This would call an API to update status
-                              // handleSubmit(new Event("submit"));
-                            }
-                          }}
-                        >
-                          Issue
-                        </button>
-                      )}
-                      <button className="btn btn-sm btn-danger" onClick={() => handleDelete(receipt.id)}>Delete</button>
+                      <button className="btn btn-sm" onClick={() => openEditModal(receipt)}>Edit Notes</button>
+                      <button className="btn btn-sm btn-secondary" onClick={() => openCorrectionModal(receipt)}>Request Correction</button>
                     </div>
                   </td>
                 </tr>
@@ -441,169 +337,104 @@ export default function ReceiptsPage() {
         </table>
       </div>
 
-      {/* Modal */}
-      {showModal && (
-        <div className="modal-overlay" onClick={closeModal}>
-          <div className="modal" style={{ maxWidth: "700px" }} onClick={e => e.stopPropagation()}>
+      {/* Permitted edit modal: notes + authorised signatory only */}
+      {editingReceipt && (
+        <div className="modal-overlay" onClick={() => setEditingReceipt(null)}>
+          <div className="modal" style={{ maxWidth: "600px" }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{editingReceipt ? "Edit Receipt" : "New Payment Receipt"}</h3>
-              <button className="modal-close" onClick={closeModal}>✕</button>
+              <h3>Edit Receipt {editingReceipt.receipt_number}</h3>
+              <button className="modal-close" onClick={() => setEditingReceipt(null)}>✕</button>
             </div>
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={handleSaveEdit}>
               <div className="modal-body">
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Receipt Number</label>
-                    <input
-                      type="text"
-                      name="receipt_number"
-                      value={formData.receipt_number}
-                      onChange={(e) => setFormData({ ...formData, receipt_number: e.target.value })}
-                      readOnly={editingReceipt?.status === "issued"}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Status</label>
-                    <select
-                      name="status"
-                      value={formData.status}
-                      onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    >
-                      <option value="draft">Draft</option>
-                      <option value="issued">Issued</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </div>
+                <p className="text-muted" style={{ marginBottom: 16, fontSize: 13 }}>
+                  Only the notes and authorised signatory can be changed on an issued receipt.
+                  Financial fields (amount, date, method, customer, invoice) are protected.
+                </p>
+                <div className="form-group">
+                  <label>Authorised Signatory</label>
+                  <input
+                    type="text"
+                    value={editForm.authorised_signatory}
+                    onChange={(e) => setEditForm({ ...editForm, authorised_signatory: e.target.value })}
+                    placeholder="Name on receipt"
+                  />
                 </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Invoice ID (Optional)</label>
-                    <input
-                      type="text"
-                      name="invoice_id"
-                      value={formData.invoice_id}
-                      onChange={(e) => setFormData({ ...formData, invoice_id: e.target.value })}
-                      placeholder="Link to invoice number"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Received Date</label>
-                    <input
-                      type="date"
-                      name="received_date"
-                      value={formData.received_date}
-                      onChange={(e) => setFormData({ ...formData, received_date: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Customer Name *</label>
-                    <input
-                      type="text"
-                      name="customer_name"
-                      value={formData.customer_name}
-                      onChange={(e) => setFormData({ ...formData, customer_name: e.target.value })}
-                      required
-                      autoFocus
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Customer Company</label>
-                    <input
-                      type="text"
-                      name="customer_company"
-                      value={formData.customer_company}
-                      onChange={(e) => setFormData({ ...formData, customer_company: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Amount *</label>
-                    <input
-                      type="number"
-                      name="amount"
-                      value={formData.amount}
-                      onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
-                      min="0.01"
-                      step="0.01"
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Currency</label>
-                    <select
-                      name="currency"
-                      value={formData.currency}
-                      onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                    >
-                      <option value="PKR">PKR</option>
-                      <option value="USD">USD</option>
-                      <option value="AED">AED</option>
-                      <option value="SAR">SAR</option>
-                      <option value="EUR">EUR</option>
-                      <option value="GBP">GBP</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Payment Method *</label>
-                    <select
-                      name="payment_method"
-                      value={formData.payment_method}
-                      onChange={(e) => setFormData({ ...formData, payment_method: e.target.value as any })}
-                    >
-                      <option value="bank_transfer">Bank Transfer</option>
-                      <option value="easypaisa">Easypaisa</option>
-                      <option value="tron_trx">TRON/TRX</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Payment Account</label>
-                    <select
-                      name="payment_account_id"
-                      value={formData.payment_account_id}
-                      onChange={(e) => setFormData({ ...formData, payment_account_id: e.target.value })}
-                    >
-                      <option value="">Select account...</option>
-                      {paymentAccounts.map(account => (
-                        <option key={account.id} value={account.id}>
-                          {account.account_name} ({account.account_type})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Payment Reference</label>
-                    <input
-                      type="text"
-                      name="payment_reference"
-                      value={formData.payment_reference}
-                      onChange={(e) => setFormData({ ...formData, payment_reference: e.target.value })}
-                      placeholder="Transaction ID, check number, etc."
-                    />
-                  </div>
-                </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Notes</label>
-                    <textarea
-                      name="notes"
-                      value={formData.notes}
-                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                      rows={3}
-                    />
-                  </div>
+                <div className="form-group">
+                  <label>Notes</label>
+                  <textarea
+                    value={editForm.notes}
+                    onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                    rows={3}
+                  />
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={closeModal}>Cancel</button>
-                <button type="submit" className="btn btn-primary">
-                  {editingReceipt ? "Update" : "Create"} Receipt
+                <button type="button" className="btn btn-secondary" onClick={() => setEditingReceipt(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={savingEdit}>
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Audited correction request modal */}
+      {correctingReceipt && (
+        <div className="modal-overlay" onClick={() => setCorrectingReceipt(null)}>
+          <div className="modal" style={{ maxWidth: "600px" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Request Correction — {correctingReceipt.receipt_number}</h3>
+              <button className="modal-close" onClick={() => setCorrectingReceipt(null)}>✕</button>
+            </div>
+            <form onSubmit={handleRequestCorrection}>
+              <div className="modal-body">
+                <p className="text-muted" style={{ marginBottom: 16, fontSize: 13 }}>
+                  Issued receipts are immutable financial records. Your request will be recorded
+                  with an audit trail for review; the original receipt is not modified or deleted.
+                </p>
+                <div className="form-group">
+                  <label>Field to correct</label>
+                  <select
+                    value={correctionForm.field}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, field: e.target.value })}
+                  >
+                    {CORRECTION_FIELDS.map(f => (
+                      <option key={f.value} value={f.value}>{f.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Corrected value</label>
+                  <input
+                    type="text"
+                    value={correctionForm.new_value}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, new_value: e.target.value })}
+                    placeholder={
+                      correctionForm.field === "amount_received"
+                        ? "e.g. 2500.00"
+                        : correctionForm.field === "receipt_date"
+                          ? "YYYY-MM-DD"
+                          : "Corrected value"
+                    }
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Reason *</label>
+                  <textarea
+                    value={correctionForm.reason}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, reason: e.target.value })}
+                    rows={3}
+                    required
+                    placeholder="Explain why this correction is needed"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setCorrectingReceipt(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={submittingCorrection}>
+                  {submittingCorrection ? "Submitting..." : "Submit Correction Request"}
                 </button>
               </div>
             </form>
@@ -611,5 +442,13 @@ export default function ReceiptsPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+export default function ReceiptsPage() {
+  return (
+    <SubscriptionGate title="Payment Receipts">
+      <ReceiptsPageInner />
+    </SubscriptionGate>
   );
 }

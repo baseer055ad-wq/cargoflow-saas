@@ -1,5 +1,9 @@
 import { PDFDocument, rgb, StandardFonts, PageSizes } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import fs from "fs";
+import path from "path";
 import type { SalesInvoice, BusinessSettings, BusinessPaymentAccount } from "@/lib/types";
+import { formatCurrency, type SupportedCurrency } from "@/lib/business/currency";
 
 export type InvoiceTemplate = "standard" | "premium" | "thermal-80mm" | "thermal-58mm";
 
@@ -9,6 +13,8 @@ interface InvoiceData {
   paymentAccounts: BusinessPaymentAccount[];
   lines: Array<{
     description: string;
+    product_name?: string | null;
+    sku?: string | null;
     quantity: number;
     unit: string;
     unit_price: number;
@@ -18,505 +24,918 @@ interface InvoiceData {
   }>;
 }
 
-function formatCurrency(amount: number, currency: string): string {
-  const symbols: Record<string, string> = {
-    PKR: "₨",
-    USD: "$",
-    AED: "د.إ",
-    SAR: "﷼",
-    EUR: "€",
-    GBP: "£",
+interface Fonts {
+  regular: any;
+  bold: any;
+  arabicRegular?: any;
+  arabicBold?: any;
+  urduRegular?: any;
+}
+
+function loadFontBuffers() {
+  const fontsDir = path.join(process.cwd(), "public", "fonts");
+  const buffers: Record<string, Buffer> = {};
+
+  const fontFiles = {
+    notoSansRegular: "NotoSans-Regular.ttf",
+    notoSansBold: "NotoSans-Bold.ttf",
+    notoSansArabicRegular: "NotoSansArabic-Regular.ttf",
+    notoSansArabicBold: "NotoSansArabic-Bold.ttf",
+    notoNastaliqUrduRegular: "NotoNastaliqUrdu-Regular.ttf",
   };
-  const symbol = symbols[currency] || currency;
-  return `${symbol}${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-}
-
-async function loadFont(pdfDoc: PDFDocument, fontName: string) {
-  try {
-    return await pdfDoc.embedFont(StandardFonts[fontName as keyof typeof StandardFonts]);
-  } catch {
-    return await pdfDoc.embedFont(StandardFonts.Helvetica);
-  }
-}
-
-export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTemplate = "standard"): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.create();
-  
-  // Set page size based on template
-  let pageWidth: number, pageHeight: number;
-  if (template === "thermal-80mm") {
-    pageWidth = 226.77; // 80mm in points
-    pageHeight = 1000; // Variable height, will adjust
-  } else if (template === "thermal-58mm") {
-    pageWidth = 164.17; // 58mm in points
-    pageHeight = 1000;
-  } else {
-    // A4
-    pageWidth = PageSizes.A4[0]; // 595.28
-    pageHeight = PageSizes.A4[1]; // 841.89
+  for (const [key, file] of Object.entries(fontFiles)) {
+    try {
+      buffers[key] = fs.readFileSync(path.join(fontsDir, file));
+    } catch (e) {
+      console.warn(`Font ${file} not found:`, e);
+    }
   }
 
-  let page = pdfDoc.addPage([pageWidth, pageHeight]);
-  const font = await loadFont(pdfDoc, "Helvetica");
-  const fontBold = await loadFont(pdfDoc, "Helvetica-Bold");
-  const fontOblique = await loadFont(pdfDoc, "Helvetica-Oblique");
+  return buffers;
+}
 
-  const { invoice, settings, paymentAccounts, lines } = data;
-  const currency = invoice.currency;
-  const isThermal = template === "thermal-80mm" || template === "thermal-58mm";
-  const margin = isThermal ? 10 : 40;
-  const contentWidth = pageWidth - margin * 2;
-  let y = pageHeight - margin;
+async function loadFonts(pdfDoc: PDFDocument): Promise<Fonts> {
+  const fonts: Fonts = {
+    regular: await pdfDoc.embedFont(StandardFonts.Helvetica),
+    bold: await pdfDoc.embedFont(StandardFonts.HelveticaBold),
+  };
 
-  const drawText = (text: string, x: number, yPos: number, options: {
-    font?: typeof font;
+  const buffers = loadFontBuffers();
+
+  if (buffers.notoSansRegular) {
+    try {
+      fonts.regular = await pdfDoc.embedFont(buffers.notoSansRegular, { subset: true });
+    } catch (e) {
+      console.warn("Failed to embed NotoSans-Regular:", e);
+    }
+  }
+  if (buffers.notoSansBold) {
+    try {
+      fonts.bold = await pdfDoc.embedFont(buffers.notoSansBold, { subset: true });
+    } catch (e) {
+      console.warn("Failed to embed NotoSans-Bold:", e);
+    }
+  }
+  if (buffers.notoSansArabicRegular) {
+    try {
+      fonts.arabicRegular = await pdfDoc.embedFont(buffers.notoSansArabicRegular, { subset: true });
+    } catch (e) {
+      console.warn("Failed to embed NotoSansArabic-Regular:", e);
+    }
+  }
+  if (buffers.notoSansArabicBold) {
+    try {
+      fonts.arabicBold = await pdfDoc.embedFont(buffers.notoSansArabicBold, { subset: true });
+    } catch (e) {
+      console.warn("Failed to embed NotoSansArabic-Bold:", e);
+    }
+  }
+  if (buffers.notoNastaliqUrduRegular) {
+    try {
+      fonts.urduRegular = await pdfDoc.embedFont(buffers.notoNastaliqUrduRegular, { subset: true });
+    } catch (e) {
+      console.warn("Failed to embed NotoNastaliqUrdu-Regular:", e);
+    }
+  }
+
+  return fonts;
+}
+
+function hasUrdu(text: string): boolean {
+  return /[\u067E\u0686\u06A9\u06AF\u06BE\u06C1\u06D2\u06D3]/.test(text);
+}
+
+function hasArabic(text: string): boolean {
+  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
+}
+
+function selectFont(fonts: Fonts, text: string): any {
+  if (hasUrdu(text)) {
+    return fonts.urduRegular || fonts.arabicRegular || fonts.regular;
+  }
+  if (hasArabic(text)) {
+    return fonts.arabicRegular || fonts.regular;
+  }
+  return fonts.regular;
+}
+
+function selectBoldFont(fonts: Fonts, text: string): any {
+  if (hasUrdu(text) || hasArabic(text)) {
+    return fonts.arabicBold || fonts.bold;
+  }
+  return fonts.bold;
+}
+
+function wrapText(text: string, font: any, fontSize: number, maxWidth: number): string[] {
+  if (!text) return [""];
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let currentLine = "";
+
+  for (const word of words) {
+    const testLine = currentLine ? `${currentLine} ${word}` : word;
+    const width = font.widthOfTextAtSize(testLine, fontSize);
+    if (width <= maxWidth) {
+      currentLine = testLine;
+    } else {
+      if (currentLine) lines.push(currentLine);
+      currentLine = word;
+    }
+  }
+  if (currentLine) lines.push(currentLine);
+  return lines.length ? lines : [""];
+}
+
+function drawText(
+  page: any,
+  text: string,
+  x: number,
+  y: number,
+  options: {
+    font?: any;
     size?: number;
     color?: ReturnType<typeof rgb>;
     align?: "left" | "center" | "right";
     maxWidth?: number;
-  } = {}) => {
-    const { font: f = font, size = isThermal ? 8 : 10, color = rgb(0, 0, 0), align = "left", maxWidth } = options;
-    const textWidth = f.widthOfTextAtSize(text, size);
-    let drawX = x;
-    if (align === "center") drawX = x - textWidth / 2;
-    else if (align === "right") drawX = x - textWidth;
-    
-    if (maxWidth && textWidth > maxWidth) {
-      // Simple truncation for thermal
-      const chars = text.length;
-      const ratio = maxWidth / textWidth;
-      const newLength = Math.floor(chars * ratio) - 3;
-      if (newLength > 0) {
-        drawText(text.substring(0, newLength) + "...", x, yPos, options);
-        return yPos - size - 2;
+    wrap?: boolean;
+    fonts?: Fonts;
+  } = {}
+) {
+  const { font: f, size = 10, color = rgb(0, 0, 0), align = "left", maxWidth, wrap = false, fonts } = options;
+  const selectedFont = fonts && text ? selectFont(fonts, text) : (f || fonts?.regular);
+  if (!selectedFont) return y - size - 2;
+  if (!text) return y - size - 2;
+
+  if (wrap && maxWidth) {
+    const textLines = wrapText(text, selectedFont, size, maxWidth);
+    let currentY = y;
+    for (const line of textLines) {
+      const textWidth = selectedFont.widthOfTextAtSize(line, size);
+      let drawX = x;
+      if (align === "center") drawX = x - textWidth / 2;
+      else if (align === "right") drawX = x - textWidth;
+      page.drawText(line, { x: drawX, y: currentY, size, font: selectedFont, color });
+      currentY -= size + 2;
+    }
+    return currentY;
+  }
+
+  const textWidth = selectedFont.widthOfTextAtSize(text, size);
+  let drawX = x;
+  if (align === "center") drawX = x - textWidth / 2;
+  else if (align === "right") drawX = x - textWidth;
+
+  page.drawText(text, { x: drawX, y, size, font: selectedFont, color });
+  return y - size - 2;
+}
+
+function drawRect(page: any, x: number, y: number, width: number, height: number, color: ReturnType<typeof rgb>, borderColor?: ReturnType<typeof rgb>) {
+  page.drawRectangle({ x, y, width, height, color });
+  if (borderColor) {
+    page.drawRectangle({ x, y, width, height, borderColor, borderWidth: 1 });
+  }
+}
+
+function getDisplayDescription(line: InvoiceData["lines"][0]): string {
+  const parts: string[] = [];
+  if (line.product_name && line.product_name.trim()) parts.push(line.product_name);
+  if (line.description && line.description.trim()) parts.push(line.description);
+  if (line.sku && line.sku.trim()) parts.push(`SKU: ${line.sku}`);
+  return parts.join(" - ") || "Item";
+}
+
+async function embedLogo(pdfDoc: PDFDocument, logoPath: string | null): Promise<any | null> {
+  if (!logoPath) return null;
+  try {
+    const fullPath = path.join(process.cwd(), "public", logoPath);
+    if (fs.existsSync(fullPath)) {
+      const imageBytes = fs.readFileSync(fullPath);
+      if (logoPath.toLowerCase().endsWith(".png")) {
+        return await pdfDoc.embedPng(imageBytes);
+      } else if (logoPath.toLowerCase().endsWith(".jpg") || logoPath.toLowerCase().endsWith(".jpeg")) {
+        return await pdfDoc.embedJpg(imageBytes);
       }
     }
-    
-    page.drawText(text, { x: drawX, y: yPos, size, font: f, color });
-    return yPos - size - 2;
-  };
+  } catch (e) {
+    console.warn("Failed to embed logo:", e);
+  }
+  return null;
+}
 
-  const drawLine = (yPos: number, color = rgb(0.8, 0.8, 0.8), thickness = 1) => {
-    page.drawLine({
-      start: { x: margin, y: yPos },
-      end: { x: pageWidth - margin, y: yPos },
-      thickness,
-      color,
-    });
-  };
+interface LayoutCalculator {
+  pageWidth: number;
+  pageHeight: number;
+  margin: number;
+  contentWidth: number;
+  isThermal: boolean;
+  isPremium: boolean;
+  fonts: Fonts;
+  currency: SupportedCurrency;
+  data: InvoiceData;
+  primaryColor: ReturnType<typeof rgb>;
+  accentColor: ReturnType<typeof rgb>;
+  lightGray: ReturnType<typeof rgb>;
+  darkGray: ReturnType<typeof rgb>;
+  textColor: ReturnType<typeof rgb>;
+  headerHeight: number;
+  colConfigs: Array<{ header: string; key: string; width: number; align: "left" | "center" | "right" }>;
+  headerHeight_: number;
+  rowHeight: number;
+  totalsStartX: number;
+  labelWidth: number;
+  valueWidth: number;
+}
 
-  const drawRect = (x: number, y: number, width: number, height: number, color: ReturnType<typeof rgb>, borderColor?: ReturnType<typeof rgb>) => {
-    page.drawRectangle({
-      x, y, width, height,
-      color,
-      borderColor,
-      borderWidth: borderColor ? 1 : 0,
-    });
-  };
+function calculateLayout(template: InvoiceTemplate, data: InvoiceData, fonts: Fonts, currency: SupportedCurrency): LayoutCalculator {
+  const isThermal = template.startsWith("thermal");
+  const isPremium = template === "premium";
 
-  // ===== HEADER SECTION =====
-  if (!isThermal) {
-    // Company logo/name area
-    if (settings.company_logo_path) {
-      // Note: Would need to fetch and embed image - skipping for now
-    }
-    
-    y = drawText(settings.business_name || "Your Company", margin, y, { font: fontBold, size: 24, color: rgb(0.1, 0.3, 0.6) });
-    
-    y -= 5;
-    drawLine(y, rgb(0.1, 0.3, 0.6), 2);
-    y -= 10;
+  let pageWidth: number, pageHeight: number, margin: number;
+  if (template === "thermal-80mm") {
+    pageWidth = 226.77; // 80mm in points
+    pageHeight = 2000; // Generous canvas; trimmed to actual content after render
+    margin = 8;
+  } else if (template === "thermal-58mm") {
+    pageWidth = 164.2; // 58mm in points
+    pageHeight = 2000; // Generous canvas; trimmed to actual content after render
+    margin = 6;
   } else {
-    // Thermal header
-    y = drawText(settings.business_name || "Your Company", margin, y, { font: fontBold, size: isThermal ? 12 : 14, align: "center" });
-    y -= 3;
-    drawLine(y, rgb(0, 0, 0), 1);
-    y -= 5;
+    pageWidth = PageSizes.A4[0];
+    pageHeight = PageSizes.A4[1];
+    margin = isPremium ? 50 : 40;
   }
 
-  // Company details
-  const companyDetails = [
-    settings.business_address,
-    settings.phone ? `Tel: ${settings.phone}` : null,
-    settings.email ? `Email: ${settings.email}` : null,
-    settings.website ? `Web: ${settings.website}` : null,
-    settings.tax_registration_number ? `Tax ID: ${settings.tax_registration_number}` : null,
-  ].filter(Boolean);
+  const contentWidth = pageWidth - 2 * margin;
+  // Thermal printers are monochrome: force pure black-and-white palette
+  const primaryColor = isThermal ? rgb(0, 0, 0) : isPremium ? rgb(0.1, 0.2, 0.4) : rgb(0.15, 0.3, 0.5);
+  const accentColor = isThermal ? rgb(0, 0, 0) : isPremium ? rgb(0.8, 0.6, 0.2) : rgb(0.2, 0.5, 0.8);
+  const lightGray = isThermal ? rgb(1, 1, 1) : rgb(0.95, 0.95, 0.95);
+  const darkGray = isThermal ? rgb(0.15, 0.15, 0.15) : rgb(0.3, 0.3, 0.3);
+  const textColor = rgb(0.1, 0.1, 0.1);
 
-  for (const detail of companyDetails) {
-    if (detail) {
-      y = drawText(detail, margin, y, { size: isThermal ? 7 : 9, color: rgb(0.3, 0.3, 0.3) });
+  const thermalColConfigs = [
+        // Thermal uses a stacked layout: description on its own full-width
+        // lines, followed by qty/price and total lines. No side-by-side columns.
+        { header: "Item", key: "desc", width: contentWidth, align: "left" as const },
+      ];
+
+  // Amount columns get enough room for grouped six-figure values; the
+  // description column absorbs the difference and wraps.
+  const a4ColConfigs = [
+        { header: "Description", key: "desc", width: contentWidth * 0.4, align: "left" as const },
+        { header: "Qty", key: "qty", width: contentWidth * 0.07, align: "center" as const },
+        { header: "Unit", key: "unit", width: contentWidth * 0.07, align: "center" as const },
+        { header: "Unit Price", key: "price", width: contentWidth * 0.16, align: "right" as const },
+        { header: "Disc %", key: "disc", width: contentWidth * 0.07, align: "center" as const },
+        { header: "Tax %", key: "tax", width: contentWidth * 0.07, align: "center" as const },
+        { header: "Line Total", key: "total", width: contentWidth * 0.16, align: "right" as const },
+      ];
+
+  const colConfigs = isThermal ? thermalColConfigs : a4ColConfigs;
+
+  const headerHeight = isThermal ? 16 : 20;
+  const rowHeight = isThermal ? 16 : 22;
+  const totalsStartX = isThermal ? margin : pageWidth - margin - 200;
+  const labelWidth = isThermal ? contentWidth * 0.6 : 130;
+  const valueWidth = isThermal ? contentWidth * 0.4 : 70;
+
+  return {
+    pageWidth,
+    pageHeight,
+    margin,
+    contentWidth,
+    isThermal,
+    isPremium,
+    fonts,
+    currency,
+    data,
+    primaryColor,
+    accentColor,
+    lightGray,
+    darkGray,
+    textColor,
+    headerHeight,
+    colConfigs,
+    headerHeight_: headerHeight,
+    rowHeight,
+    totalsStartX,
+    labelWidth,
+    valueWidth,
+  };
+}
+
+function calculateContentHeight(layout: LayoutCalculator): number {
+  const { margin, contentWidth, isThermal, isPremium, fonts, data, headerHeight_, rowHeight, pageHeight } = layout;
+  let y = pageHeight - margin;
+  let height = 0;
+
+  // Header
+  if (isThermal) {
+    if (data.settings.business_name) {
+      height += wrapText(data.settings.business_name, fonts.regular, 10, contentWidth).length * 12;
     }
-  }
-
-  y -= isThermal ? 5 : 10;
-
-  // ===== INVOICE TITLE & META =====
-  const invoiceTitle = template === "premium" ? "TAX INVOICE" : "INVOICE";
-  y = drawText(invoiceTitle, pageWidth - margin, y, { font: fontBold, size: isThermal ? 14 : 20, align: "right", color: rgb(0.1, 0.3, 0.6) });
-
-  // Invoice details on right
-  const invoiceDetails = [
-    { label: "Invoice #:", value: invoice.invoice_number },
-    { label: "Date:", value: formatDate(invoice.invoice_date) },
-    { label: "Due Date:", value: formatDate(invoice.due_date || "") },
-    { label: "Status:", value: (invoice.status || invoice.payment_status || "draft").charAt(0).toUpperCase() + (invoice.status || invoice.payment_status || "draft").slice(1) },
-  ];
-
-  if (invoice.reference_number) {
-    invoiceDetails.push({ label: "Reference:", value: invoice.reference_number });
-  }
-
-  if (invoice.purchase_order_ref) {
-    invoiceDetails.push({ label: "PO Number:", value: invoice.purchase_order_ref });
-  }
-
-  for (const detail of invoiceDetails) {
-    y = drawText(`${detail.label} ${detail.value}`, pageWidth - margin, y, { 
-      font: detail.label === "Invoice #:" ? fontBold : font, 
-      size: isThermal ? 7 : 9, 
-      align: "right" 
-    });
-  }
-
-  y -= isThermal ? 5 : 10;
-
-  // ===== BILL TO / SHIP TO =====
-  if (!isThermal) {
-    const colWidth = contentWidth / 2 - 10;
-    
-    // Bill To
-    y = drawText("BILL TO:", margin, y, { font: fontBold, size: 10, color: rgb(0.1, 0.3, 0.6) });
-    y = drawText(invoice.customer_name, margin, y, { font: fontBold, size: 11 });
-    if (invoice.customer_company_name) {
-      y = drawText(invoice.customer_company_name, margin, y, { size: 9 });
+    height += 12; // title
+    if (data.settings.tax_registration_number) {
+      height += wrapText(`Tax Reg: ${data.settings.tax_registration_number}`, fonts.regular, 7, contentWidth).length * 9;
     }
-    if (invoice.customer_address) {
-      const addrLines = invoice.customer_address.split("\n");
-      for (const line of addrLines) {
-        y = drawText(line, margin, y, { size: 9 });
-      }
-    }
-    if (invoice.customer_phone) {
-      y = drawText(`Tel: ${invoice.customer_phone}`, margin, y, { size: 9 });
-    }
-    if (invoice.customer_email) {
-      y = drawText(`Email: ${invoice.customer_email}`, margin, y, { size: 9 });
-    }
-    if (invoice.customer_reference) {
-      y = drawText(`Ref: ${invoice.customer_reference}`, margin, y, { size: 9 });
-    }
-
-    y -= 10;
+    height += 8;
   } else {
-    // Thermal - compact customer info
-    y = drawText(`Customer: ${invoice.customer_name}`, margin, y, { font: fontBold, size: 8 });
-    if (invoice.customer_company_name) {
-      y = drawText(invoice.customer_company_name, margin, y, { size: 7 });
-    }
-    if (invoice.customer_phone) {
-      y = drawText(`Tel: ${invoice.customer_phone}`, margin, y, { size: 7 });
-    }
-    y -= 3;
+    height += isPremium ? 80 : 70;
+    height += 10;
   }
 
-  drawLine(y, rgb(0, 0, 0), isThermal ? 1 : 1.5);
-  y -= 5;
+  // Meta
+  const metaCount = 4;
+  if (!isThermal) {
+    height += Math.ceil(metaCount / 2) * 20 + 10;
+  } else {
+    height += metaCount * 8 + 4;
+  }
 
-  // ===== LINE ITEMS TABLE =====
-  const colConfigs = isThermal ? [
-    { key: "description", header: "Item", width: contentWidth * 0.5, align: "left" as const },
-    { key: "qty", header: "Qty", width: contentWidth * 0.1, align: "right" as const },
-    { key: "price", header: "Price", width: contentWidth * 0.2, align: "right" as const },
-    { key: "total", header: "Total", width: contentWidth * 0.2, align: "right" as const },
-  ] : [
-    { key: "description", header: "Description", width: contentWidth * 0.45, align: "left" as const },
-    { key: "qty", header: "Qty", width: contentWidth * 0.08, align: "center" as const },
-    { key: "unit", header: "Unit", width: contentWidth * 0.08, align: "center" as const },
-    { key: "price", header: "Unit Price", width: contentWidth * 0.14, align: "right" as const },
-    { key: "discount", header: "Disc%", width: contentWidth * 0.08, align: "center" as const },
-    { key: "tax", header: "Tax%", width: contentWidth * 0.07, align: "center" as const },
-    { key: "total", header: "Total", width: contentWidth * 0.1, align: "right" as const },
-  ];
+  // Thermal Customer section (Customer: + name + tel, allowing wraps)
+  if (isThermal) {
+    height += 9; // "Customer:" label
+    height += 1 + wrapText(data.invoice.customer_name || "Walk-in Customer", fonts.regular, 7, contentWidth).length * 9;
+    if (data.invoice.customer_phone) {
+      height += 1 + wrapText(`Tel: ${data.invoice.customer_phone}`, fonts.regular, 7, contentWidth).length * 9;
+    }
+    height += 4; // spacing
+  }
+
+  // Parties (A4 only) — calculate dynamic box height based on content
+  if (!isThermal) {
+    // FROM box content height
+    let fromHeight = 16; // "FROM:" label
+    fromHeight += 12; // business name
+    if (data.settings.business_address) fromHeight += 11;
+    if (data.settings.phone) fromHeight += 11;
+    if (data.settings.email) fromHeight += 11;
+    
+    // TO box content height
+    let toHeight = 16; // "TO:" label
+    toHeight += 12; // customer name
+    if (data.invoice.customer_company_name) toHeight += 12;
+    if (data.invoice.customer_address) toHeight += 11;
+    if (data.invoice.customer_email) toHeight += 11;
+    if (data.invoice.customer_phone) toHeight += 11;
+    if (data.invoice.purchase_order_ref) toHeight += 11;
+    if (data.invoice.customer_reference) toHeight += 11;
+    
+    const boxHeight = Math.max(80, Math.max(fromHeight, toHeight)) + 10; // min 80pt + padding
+    height += boxHeight + 15;
+  }
 
   // Table header
-  const headerHeight = isThermal ? 16 : 20;
-  drawRect(margin, y - headerHeight + 5, contentWidth, headerHeight, rgb(0.1, 0.3, 0.6));
-  
+  height += headerHeight_ + (isThermal ? 6 : 2);
+
+  // Table rows
+  for (const line of data.lines) {
+    const displayDesc = getDisplayDescription(line);
+    const descMaxWidth = layout.colConfigs[0].width - 6;
+    const descLines = wrapText(displayDesc, fonts.regular, isThermal ? 7 : 9, descMaxWidth);
+    let neededHeight: number;
+    if (isThermal) {
+      // Stacked: description line(s) + qty/price line + total line
+      neededHeight = Math.max(rowHeight, descLines.length * 9) + 23;
+    } else {
+      neededHeight = Math.max(rowHeight, descLines.length * 12);
+    }
+    height += neededHeight + 1;
+  }
+
+  // Totals
+  const totals = [
+    { label: "Subtotal:" },
+    { label: "Discount:" },
+    { label: "Tax Total:" },
+  ];
+  if (data.invoice.delivery_charges > 0) totals.push({ label: "Delivery:" });
+  if (data.invoice.additional_charges > 0) totals.push({ label: "Additional:" });
+  totals.push({ label: "Grand Total:" });
+
+  const prevBal = data.invoice.previous_balance || 0;
+  const amtPaid = data.invoice.amount_paid || 0;
+  const remBal = data.invoice.remaining_balance ?? (data.invoice.grand_total + prevBal - amtPaid);
+
+  if (prevBal > 0) totals.push({ label: "Previous Balance:" });
+  if (amtPaid > 0) totals.push({ label: "Amount Paid:" });
+  totals.push({ label: "Outstanding Balance:" });
+
+  // y -= 5 before totals in actual render
+  if (isThermal) height += 5;
+
+  for (const t of totals) {
+    const isGrand = t.label === "Grand Total:";
+    const isOutstanding = t.label === "Outstanding Balance:";
+    const size = isGrand ? (isThermal ? 10 : 12) : isOutstanding ? (isThermal ? 9 : 11) : (isThermal ? 7 : 9);
+    height += size + (isThermal ? 2 : 4);
+  }
+
+  // Footer
+  if (isThermal) {
+    height += 5; // padding before footer
+    if (data.settings.footer_text) {
+      const footerLines = wrapText(data.settings.footer_text, fonts.regular, 7, contentWidth).length;
+      height += footerLines * 9;
+    }
+    height += 5; // y -= 5
+    height += 10; // "Thank you for your business!" (size 8 + 2)
+    height += 9; // "Visit again" (size 7 + 2)
+  } else {
+    height += 30;
+  }
+
+  // Extra bottom buffer for thermal rolls: the last baseline can otherwise
+  // land on (or below) the page edge, clipping descenders or the final line.
+  return Math.max(height + margin * 2 + (isThermal ? 30 : 0), 200);
+}
+
+export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTemplate = "standard"): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.registerFontkit(fontkit);
+
+  const currency = (data.invoice.currency as SupportedCurrency) || "PKR";
+  const fonts = await loadFonts(pdfDoc);
+
+  // Calculate required height first for thermal
+  const layout = calculateLayout(template, data, fonts, currency);
+  let requiredHeight = layout.pageHeight;
+  if (layout.isThermal) {
+    requiredHeight = calculateContentHeight(layout);
+  }
+
+  let page = pdfDoc.addPage([layout.pageWidth, requiredHeight]);
+  // PDFKit draws text from its baseline; keep the first line's ascenders
+  // inside the page on narrow thermal rolls.
+  let y = requiredHeight - layout.margin - (layout.isThermal ? 6 : 0);
+  const { margin, contentWidth, isThermal, isPremium, primaryColor, accentColor, lightGray, darkGray, textColor, colConfigs, headerHeight_, rowHeight, totalsStartX, labelWidth, valueWidth } = layout;
+
+  // ===== HEADER =====
+  if (isThermal) {
+    const centerX = margin + contentWidth / 2;
+    if (data.settings.business_name) {
+      y = drawText(page, data.settings.business_name, centerX, y, { font: fonts.bold, size: 10, color: textColor, align: "center", maxWidth: contentWidth, wrap: true, fonts });
+    }
+    const titleText = data.settings.tax_registration_number ? "TAX INVOICE" : "INVOICE";
+    y = drawText(page, titleText, centerX, y - 2, { font: fonts.bold, size: 10, color: primaryColor, align: "center", fonts });
+    if (data.settings.tax_registration_number) {
+      y = drawText(page, `Tax Reg: ${data.settings.tax_registration_number}`, centerX, y - 1, { font: fonts.regular, size: 7, color: darkGray, align: "center", maxWidth: contentWidth, wrap: true, fonts });
+    }
+    y -= 4;
+  } else {
+    const nameSize = isPremium ? 20 : 18;
+    const logoSize = 50;
+    const infoX = margin + 10 + logoSize + 10;
+    // Reserve the right side for the document title so a long business name
+    // can wrap without colliding with it.
+    const titleReserve = isPremium ? 180 : 150;
+    const infoWidth = contentWidth - logoSize - 20 - titleReserve;
+
+    const addressParts = [];
+    if (data.settings.business_address) addressParts.push(data.settings.business_address);
+    if (data.settings.phone) addressParts.push(`Tel: ${data.settings.phone}`);
+    if (data.settings.email) addressParts.push(data.settings.email);
+    if (data.settings.website) addressParts.push(data.settings.website);
+
+    // Measure the wrapped header so the band grows instead of spilling into
+    // the invoice meta section.
+    const nameLines = data.settings.business_name
+      ? wrapText(data.settings.business_name, fonts.regular, nameSize, infoWidth).length
+      : 0;
+    let infoContentHeight = nameLines > 0 ? nameLines * (nameSize + 2) : 0;
+    const addressLineCounts = addressParts.map((part) =>
+      wrapText(part, fonts.regular, 9, infoWidth).length
+    );
+    for (const count of addressLineCounts) infoContentHeight += 2 + count * 11;
+
+    // 22 = top baseline offset + space below the final descender.
+    const headerHeight = Math.max(isPremium ? 80 : 70, 22 + infoContentHeight);
+    drawRect(page, margin, y - headerHeight + 10, contentWidth, headerHeight, primaryColor);
+
+    // Logo, vertically centered in the (possibly taller) header band.
+    const logoImage = await embedLogo(pdfDoc, data.settings.company_logo_path);
+    if (logoImage) {
+      const logoAspect = logoImage.width / logoImage.height;
+      const logoW = logoSize;
+      const logoH = logoSize / logoAspect;
+      page.drawImage(logoImage, {
+        x: margin + 10,
+        y: y + 10 - (headerHeight + logoH) / 2,
+        width: logoW,
+        height: logoH,
+      });
+    } else if (data.settings.company_logo_path) {
+      drawRect(page, margin + 10, y + 10 - (headerHeight + logoSize) / 2, logoSize, logoSize, lightGray, rgb(0.7, 0.7, 0.7));
+    }
+
+    let infoY = y - 15;
+
+    if (data.settings.business_name) {
+      infoY = drawText(page, data.settings.business_name, infoX, infoY, { font: fonts.bold, size: nameSize, color: rgb(1, 1, 1), maxWidth: infoWidth, wrap: true, fonts });
+    }
+
+    for (const part of addressParts) {
+      infoY = drawText(page, part, infoX, infoY - 2, { font: fonts.regular, size: 9, color: rgb(0.9, 0.9, 0.9), maxWidth: infoWidth, wrap: true, fonts });
+    }
+
+    const titleText = data.settings.tax_registration_number ? "TAX INVOICE" : "INVOICE";
+    const titleSize = isPremium ? 24 : 20;
+    const titleWidth = selectBoldFont(fonts, titleText).widthOfTextAtSize(titleText, titleSize);
+    drawText(page, titleText, layout.pageWidth - margin - titleWidth, y - 20, { font: selectBoldFont(fonts, titleText), size: titleSize, color: isPremium ? accentColor : rgb(1, 1, 1), fonts });
+
+    y -= headerHeight + 10;
+  }
+
+  // ===== INVOICE META =====
+  const metaData = [
+    { label: "Invoice #:", value: data.invoice.invoice_number },
+    { label: "Date:", value: new Date(data.invoice.invoice_date).toLocaleDateString("en-GB") },
+    { label: "Due Date:", value: data.invoice.due_date ? new Date(data.invoice.due_date).toLocaleDateString("en-GB") : "N/A" },
+    { label: "Currency:", value: currency },
+  ];
+
+  if (!isThermal) {
+    const metaStartY = y;
+    const colWidth = contentWidth / 2;
+
+    for (let i = 0; i < metaData.length; i++) {
+      const meta = metaData[i];
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = margin + col * colWidth;
+      const metaY = metaStartY - row * 20;
+
+      drawText(page, meta.label, x, metaY, { font: fonts.bold, size: 9, color: darkGray, fonts });
+      drawText(page, meta.value, x, metaY - 12, { font: fonts.regular, size: 9, color: textColor, fonts });
+    }
+    y = metaStartY - Math.ceil(metaData.length / 2) * 20 - 10;
+  } else {
+    for (const meta of metaData) {
+      y = drawText(page, `${meta.label} ${meta.value}`, margin, y - 1, { font: fonts.regular, size: 7, color: textColor, fonts });
+    }
+    y -= 4;
+  }
+
+  // ===== PARTIES (Customer Info) =====
+  if (isThermal) {
+    // Compact customer info for thermal
+    y = drawText(page, "Customer:", margin, y - 1, { font: fonts.bold, size: 7, color: textColor, fonts });
+    y = drawText(page, data.invoice.customer_name || "Walk-in Customer", margin, y - 1, { font: fonts.regular, size: 7, color: textColor, maxWidth: contentWidth, wrap: true, fonts });
+    if (data.invoice.customer_phone) {
+      y = drawText(page, `Tel: ${data.invoice.customer_phone}`, margin, y - 1, { font: fonts.regular, size: 7, color: darkGray, maxWidth: contentWidth, wrap: true, fonts });
+    }
+    y -= 4;
+  } else {
+    // Build party-box content as measurable fields so long names and
+    // addresses wrap instead of overflowing the box or the page edge.
+    const partyWidth = contentWidth / 2 - 10;
+    const partyTextWidth = partyWidth - 12;
+    type PartyField = { text: string; font: any; size: number; color: ReturnType<typeof rgb> };
+
+    const fromFields: PartyField[] = [
+      { text: "FROM:", font: fonts.bold, size: 8, color: primaryColor },
+      { text: data.settings.business_name || "-", font: fonts.regular, size: 9, color: textColor },
+    ];
+    if (data.settings.business_address) {
+      fromFields.push({ text: data.settings.business_address, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.settings.phone) {
+      fromFields.push({ text: `Tel: ${data.settings.phone}`, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.settings.email) {
+      fromFields.push({ text: data.settings.email, font: fonts.regular, size: 8, color: darkGray });
+    }
+
+    const toFields: PartyField[] = [
+      { text: "TO:", font: fonts.bold, size: 8, color: primaryColor },
+      { text: data.invoice.customer_name || "Walk-in Customer", font: fonts.regular, size: 9, color: textColor },
+    ];
+    if (data.invoice.customer_company_name) {
+      toFields.push({ text: data.invoice.customer_company_name, font: fonts.regular, size: 9, color: textColor });
+    }
+    if (data.invoice.customer_address) {
+      toFields.push({ text: data.invoice.customer_address, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.invoice.customer_email) {
+      toFields.push({ text: data.invoice.customer_email, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.invoice.customer_phone) {
+      toFields.push({ text: `Tel: ${data.invoice.customer_phone}`, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.invoice.purchase_order_ref) {
+      toFields.push({ text: `PO Ref: ${data.invoice.purchase_order_ref}`, font: fonts.regular, size: 8, color: darkGray });
+    }
+    if (data.invoice.customer_reference) {
+      toFields.push({ text: `Customer Ref: ${data.invoice.customer_reference}`, font: fonts.regular, size: 8, color: darkGray });
+    }
+
+    // Measuring with the font actually used for rendering keeps the box tight
+    // around wrapped lines (invoice drawText currently renders Latin as regular).
+    const measureParty = (fields: PartyField[]) => {
+      let h = 16; // top edge to the first baseline
+      for (const field of fields) {
+        const lines = wrapText(field.text, fonts.regular, field.size, partyTextWidth);
+        h += lines.length * (field.size + 2) + 3;
+      }
+      return h;
+    };
+    const boxHeight = Math.max(80, Math.max(measureParty(fromFields), measureParty(toFields)) + 10);
+    const boxTop = y;
+    const boxBottom = y - boxHeight;
+
+    const drawPartyFields = (fields: PartyField[], x: number) => {
+      let currentY = boxTop - 16;
+      for (const field of fields) {
+        currentY = drawText(page, field.text, x, currentY, {
+          font: field.font,
+          size: field.size,
+          color: field.color,
+          maxWidth: partyTextWidth,
+          wrap: true,
+          fonts,
+        });
+        currentY -= 3;
+      }
+    };
+
+    // FROM box
+    drawRect(page, margin, boxBottom, partyWidth, boxHeight, lightGray, rgb(0.8, 0.8, 0.8));
+    drawPartyFields(fromFields, margin + 6);
+
+    // TO box
+    const custX = margin + partyWidth + 20;
+    drawRect(page, custX, boxBottom, partyWidth, boxHeight, lightGray, rgb(0.8, 0.8, 0.8));
+    drawPartyFields(toFields, custX + 6);
+
+    y = boxBottom - 15;
+  }
+
+  // ===== LINE ITEMS TABLE =====
+  const lines = data.lines;
+
+  // Table header
+  if (isThermal) {
+    // Monochrome thermal header: white background with top/bottom borders
+    page.drawLine({
+      start: { x: margin, y: y + 2 },
+      end: { x: layout.pageWidth - margin, y: y + 2 },
+      thickness: 1,
+      color: rgb(0, 0, 0),
+    });
+    page.drawLine({
+      start: { x: margin, y: y - headerHeight_ + 2 },
+      end: { x: layout.pageWidth - margin, y: y - headerHeight_ + 2 },
+      thickness: 1,
+      color: rgb(0, 0, 0),
+    });
+  } else {
+    drawRect(page, margin, y - headerHeight_ + 5, contentWidth, headerHeight_, primaryColor);
+  }
   let xPos = margin;
   for (const col of colConfigs) {
-    drawText(col.header, xPos + 3, y - headerHeight + 12, { 
-      font: fontBold, 
-      size: isThermal ? 7 : 9, 
-      color: rgb(1, 1, 1),
-      align: col.align 
+    const anchorX = col.align === "left" ? xPos + 3 : col.align === "center" ? xPos + col.width / 2 : xPos + col.width - 3;
+    drawText(page, col.header, anchorX, y - headerHeight_ + (isThermal ? 7 : 12), {
+      font: fonts.bold, size: isThermal ? 8 : 9, color: isThermal ? rgb(0, 0, 0) : rgb(1, 1, 1), align: col.align, fonts
     });
     xPos += col.width;
   }
-  
-  y -= headerHeight + 2;
+  y -= headerHeight_ + (isThermal ? 6 : 2);
 
   // Table rows
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const rowHeight = isThermal ? 18 : 22;
-    
-    // Check if we need a new page (for non-thermal)
-    if (!isThermal && y < margin + 60) {
-      page = pdfDoc.addPage([pageWidth, pageHeight]);
-      y = pageHeight - margin;
-      
-      // Redraw header on new page
-      drawRect(margin, y - headerHeight + 5, contentWidth, headerHeight, rgb(0.1, 0.3, 0.6));
+    const displayDesc = getDisplayDescription(line);
+    const descMaxWidth = colConfigs[0].width - 6;
+    const descLines = wrapText(displayDesc, fonts.regular, isThermal ? 7 : 9, descMaxWidth);
+
+    // For thermal, use stacked layout to prevent column overlap
+    let neededHeight: number;
+    if (isThermal) {
+      // Stacked layout: description line(s), qty/price line, total line
+      neededHeight = Math.max(rowHeight, descLines.length * 9) + 23;
+    } else {
+      neededHeight = Math.max(rowHeight, descLines.length * (isThermal ? 10 : 12));
+    }
+
+    // Check page break for A4
+    if (!isThermal && y < margin + 80) {
+      page = pdfDoc.addPage([layout.pageWidth, layout.pageHeight]);
+      y = layout.pageHeight - margin;
+
+      drawRect(page, margin, y - headerHeight_ + 5, contentWidth, headerHeight_, primaryColor);
       xPos = margin;
       for (const col of colConfigs) {
-        drawText(col.header, xPos + 3, y - headerHeight + 12, { 
-          font: fontBold, 
-          size: 9, 
-          color: rgb(1, 1, 1),
-          align: col.align 
+        const anchorX = col.align === "left" ? xPos + 3 : col.align === "center" ? xPos + col.width / 2 : xPos + col.width - 3;
+        drawText(page, col.header, anchorX, y - headerHeight_ + 12, {
+          font: fonts.bold, size: 9, color: rgb(1, 1, 1), align: col.align, fonts
         });
         xPos += col.width;
       }
-      y -= headerHeight + 2;
+      y -= headerHeight_ + 2;
     }
 
-    // Alternate row colors
-    if (i % 2 === 0 && !isThermal) {
-      drawRect(margin, y - rowHeight + 5, contentWidth, rowHeight, rgb(0.97, 0.97, 0.97));
+    if (!isThermal && i % 2 === 0) {
+      drawRect(page, margin, y - neededHeight + 2, contentWidth, neededHeight, lightGray);
     }
 
-    xPos = margin;
-    const desc = line.description.length > (isThermal ? 25 : 40) 
-      ? line.description.substring(0, isThermal ? 25 : 40) + "..." 
-      : line.description;
-    
-    const rowData = [
-      { value: desc, align: "left" as const },
-      { value: line.quantity.toString(), align: "center" as const },
-      { value: line.unit, align: "center" as const },
-      { value: formatCurrency(line.unit_price, currency), align: "right" as const },
-      { value: line.discount_percentage > 0 ? `${line.discount_percentage}%` : "-", align: "center" as const },
-      { value: line.tax_percentage > 0 ? `${line.tax_percentage}%` : "-", align: "center" as const },
-      { value: formatCurrency(line.line_total, currency), align: "right" as const },
-    ];
+    let lineY = y;
+    for (let li = 0; li < descLines.length; li++) {
+      const descFont = selectFont(fonts, descLines[li]);
+      drawText(page, descLines[li], margin + 3, lineY, { font: descFont, size: isThermal ? 7 : 9, color: textColor, fonts });
+      lineY -= isThermal ? 9 : 11;
+    }
 
-    for (let j = 0; j < colConfigs.length; j++) {
-      const col = colConfigs[j];
-      const data = rowData[j];
-      if (data) {
-        drawText(data.value, xPos + 3, y - rowHeight + 12, { 
-          size: isThermal ? 7 : 9, 
-          align: data.align 
-        });
+    if (isThermal) {
+      // Stacked layout for thermal: one full-width qty/price line, then a total line.
+      const qtyPriceY = lineY - 2;
+      const totalY = qtyPriceY - 9;
+      const qtyLabel = line.unit ? `Qty: ${line.quantity} ${line.unit}` : `Qty: ${line.quantity}`;
+      const priceStr = formatCurrency(line.unit_price, currency);
+      const totalStr = formatCurrency(line.line_total, currency);
+
+      drawText(page, qtyLabel, margin + 3, qtyPriceY, { font: fonts.regular, size: 7, color: textColor, fonts });
+      drawText(page, `Price: ${priceStr}`, layout.pageWidth - margin, qtyPriceY, {
+        font: fonts.regular, size: 7, color: textColor, align: "right", fonts,
+      });
+      drawText(page, `Total: ${totalStr}`, layout.pageWidth - margin, totalY, {
+        font: fonts.bold, size: 7, color: textColor, align: "right", fonts,
+      });
+    } else {
+      const colY = y - (neededHeight - (isThermal ? 8 : 10)) / 2;
+      const cols = [
+        { val: line.quantity.toString(), width: colConfigs[1].width, align: "center" as const },
+        { val: line.unit, width: colConfigs[2]?.width || 0, align: "center" as const },
+        { val: formatCurrency(line.unit_price, currency), width: colConfigs[3].width, align: "right" as const },
+        { val: line.discount_percentage > 0 ? `${line.discount_percentage}%` : "-", width: colConfigs[4]?.width || 0, align: "center" as const },
+        { val: line.tax_percentage > 0 ? `${line.tax_percentage}%` : "-", width: colConfigs[5]?.width || 0, align: "center" as const },
+        { val: formatCurrency(line.line_total, currency), width: colConfigs[colConfigs.length - 1].width, align: "right" as const },
+      ];
+
+      xPos = margin + colConfigs[0].width;
+      for (let ci = 0; ci < cols.length; ci++) {
+        const col = cols[ci];
+        if (col.width > 0) {
+          let anchorX: number;
+          if (col.align === "center") anchorX = xPos + col.width / 2;
+          else anchorX = xPos + col.width - 3; // right
+          // Shrink long values to their column so neighbouring cells cannot
+          // collide (e.g. "18%" running into a grouped line total).
+          let cellSize = 8;
+          const cellWidth = col.width - 6;
+          const valueWidth = fonts.regular.widthOfTextAtSize(col.val, cellSize);
+          if (valueWidth > cellWidth) {
+            cellSize = Math.max(6, cellSize * (cellWidth / valueWidth));
+          }
+          drawText(page, col.val, anchorX, colY, { font: fonts.regular, size: cellSize, color: textColor, align: col.align, fonts });
+          xPos += col.width;
+        }
       }
-      xPos += col.width;
     }
 
-    y -= rowHeight;
+    y -= neededHeight + 1;
   }
 
-  y -= 5;
-  drawLine(y, rgb(0, 0, 0), isThermal ? 1 : 1.5);
-  y -= 5;
-
-  // ===== TOTALS SECTION =====
-  const totalsX = margin + contentWidth * (isThermal ? 0.5 : 0.6);
-  const totalsWidth = contentWidth * (isThermal ? 0.5 : 0.4);
-
+  // ===== TOTALS =====
   const totals = [
-    { label: "Subtotal:", value: formatCurrency(invoice.subtotal, currency) },
-    { label: "Discount:", value: formatCurrency(invoice.total_discount, currency) },
-    { label: "Tax Total:", value: formatCurrency(invoice.total_tax, currency) },
-    { label: "Shipping:", value: formatCurrency(invoice.delivery_charges, currency) },
+    { label: "Subtotal:", value: formatCurrency(data.invoice.subtotal, currency) },
+    { label: "Discount:", value: formatCurrency(data.invoice.total_discount, currency) },
+    { label: "Tax Total:", value: formatCurrency(data.invoice.total_tax, currency) },
   ];
 
-  // For thermal, only show non-zero
-  const displayTotals = isThermal ? totals.filter(t => t.value !== "₨0.00" && t.value !== "$0.00") : totals;
-
-  for (const total of displayTotals) {
-    y = drawText(total.label, totalsX, y, { font: fontBold, size: isThermal ? 8 : 10, align: "right" });
-    drawText(total.value, pageWidth - margin, y + (isThermal ? 8 : 10), { size: isThermal ? 8 : 10, align: "right" });
-    y -= isThermal ? 12 : 16;
+  if (data.invoice.delivery_charges > 0) {
+    totals.push({ label: "Delivery:", value: formatCurrency(data.invoice.delivery_charges, currency) });
+  }
+  if (data.invoice.additional_charges > 0) {
+    totals.push({ label: "Additional:", value: formatCurrency(data.invoice.additional_charges, currency) });
   }
 
-  // Grand total
-  y -= 3;
-  drawLine(y, rgb(0.1, 0.3, 0.6), 2);
-  y -= 5;
-  
-  y = drawText("TOTAL:", totalsX, y, { font: fontBold, size: isThermal ? 10 : 14, align: "right", color: rgb(0.1, 0.3, 0.6) });
-  drawText(formatCurrency(invoice.grand_total, currency), pageWidth - margin, y + (isThermal ? 10 : 14), { 
-    font: fontBold, 
-    size: isThermal ? 12 : 16, 
-    align: "right", 
-    color: rgb(0.1, 0.3, 0.6) 
-  });
-  y -= isThermal ? 16 : 24;
+  totals.push({ label: "Grand Total:", value: formatCurrency(data.invoice.grand_total, currency) });
 
-  // Amount paid / balance due
-  if ((invoice.amount_paid ?? 0) > 0) {
-    y = drawText(`Amount Paid: ${formatCurrency(invoice.amount_paid!, currency)}`, totalsX, y, { size: isThermal ? 8 : 9, align: "right", color: rgb(0, 0.6, 0) });
-    drawText(formatCurrency(invoice.amount_paid!, currency), pageWidth - margin, y + (isThermal ? 8 : 9), { size: isThermal ? 8 : 9, align: "right", color: rgb(0, 0.6, 0) });
-    y -= isThermal ? 12 : 14;
+  const prevBal = data.invoice.previous_balance || 0;
+  const amtPaid = data.invoice.amount_paid || 0;
+  const remBal = data.invoice.remaining_balance ?? (data.invoice.grand_total + prevBal - amtPaid);
+
+  if (prevBal > 0) {
+    totals.push({ label: "Previous Balance:", value: formatCurrency(prevBal, currency) });
   }
-
-  if ((invoice.remaining_balance ?? 0) > 0) {
-    y = drawText(`Balance Due: ${formatCurrency(invoice.remaining_balance!, currency)}`, totalsX, y, { font: fontBold, size: isThermal ? 9 : 11, align: "right", color: rgb(0.8, 0, 0) });
-    drawText(formatCurrency(invoice.remaining_balance!, currency), pageWidth - margin, y + (isThermal ? 9 : 11), { font: fontBold, size: isThermal ? 10 : 12, align: "right", color: rgb(0.8, 0, 0) });
-    y -= isThermal ? 14 : 18;
+  if (amtPaid > 0) {
+    totals.push({ label: "Amount Paid:", value: formatCurrency(amtPaid, currency) });
   }
+  totals.push({ label: "Outstanding Balance:", value: formatCurrency(remBal, currency) });
 
-  y -= 10;
-
-  // ===== PAYMENT INSTRUCTIONS =====
-  if (!isThermal && paymentAccounts.length > 0) {
-    drawLine(y, rgb(0.1, 0.3, 0.6), 1);
-    y -= 8;
-    
-    y = drawText("PAYMENT INSTRUCTIONS", margin, y, { font: fontBold, size: 11, color: rgb(0.1, 0.3, 0.6) });
-    y -= 5;
-
-    const activeAccounts = paymentAccounts.filter(a => a.is_active).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-    
-    for (const account of activeAccounts) {
-      const methodLabel = account.account_type || account.method || account.label;
-      const accountName = account.account_title || account.account_name || account.label;
-      y = drawText(`${methodLabel.toUpperCase()} - ${accountName}`, margin, y, { font: fontBold, size: 9 });
-      
-      const details = [];
-      if (account.bank_name) details.push(`Bank: ${account.bank_name}`);
-      if (account.account_number) details.push(`Account: ${account.account_number}`);
-      if (account.iban) details.push(`IBAN: ${account.iban}`);
-      if (account.swift) details.push(`SWIFT: ${account.swift}`);
-      if (account.easypaisa_mobile_number) details.push(`Mobile: ${account.easypaisa_mobile_number}`);
-      if (account.tron_wallet_address) details.push(`Wallet: ${account.tron_wallet_address}`);
-      if (account.instructions) details.push(account.instructions);
-      
-      for (const detail of details) {
-        y = drawText(`  ${detail}`, margin, y, { size: 8, color: rgb(0.3, 0.3, 0.3) });
-      }
-      y -= 5;
+  // Paginate before the totals and footer block if it would run off the page.
+  if (!isThermal) {
+    const termsLines = data.invoice.payment_terms
+      ? wrapText(data.invoice.payment_terms, fonts.regular, 9, contentWidth - 80).length
+      : 0;
+    const footerLines = data.settings.footer_text
+      ? wrapText(data.settings.footer_text, fonts.regular, 9, contentWidth).length
+      : 0;
+    let blockHeight = 5;
+    for (const t of totals) {
+      const isGrand = t.label === "Grand Total:";
+      const isOutstanding = t.label === "Outstanding Balance:";
+      const size = isGrand ? 12 : isOutstanding ? 11 : 9;
+      blockHeight += size + 4;
     }
+    blockHeight += 15;
+    if (termsLines > 0) blockHeight += 10 + termsLines * 11 + 20;
+    if (footerLines > 0) blockHeight += footerLines * 11;
+    blockHeight += 15;
+    if (y - blockHeight < margin) {
+      page = pdfDoc.addPage([layout.pageWidth, layout.pageHeight]);
+      y = layout.pageHeight - margin;
+    }
+  }
+
+  y -= 5;
+
+  for (let i = 0; i < totals.length; i++) {
+    const t = totals[i];
+    const isGrand = t.label === "Grand Total:";
+    const isOutstanding = t.label === "Outstanding Balance:";
+    const font = isGrand || isOutstanding ? fonts.bold : fonts.regular;
+    const size = isGrand ? (isThermal ? 10 : 12) : isOutstanding ? (isThermal ? 9 : 11) : (isThermal ? 7 : 9);
+    const color = isGrand ? primaryColor : isOutstanding ? rgb(0.7, 0, 0) : textColor;
+
+    // For right-aligned text, x is the right anchor point.
+    // Label ends 8pt before the value column so long labels never touch amounts.
+    if (isThermal) {
+      // Receipt-style: label left, amount right. Shrink both proportionally if
+      // a long label or a large amount would otherwise collide or clip.
+      let labelSize = isGrand ? 9 : isOutstanding ? 8 : 7;
+      let valueSize = isGrand ? 10 : isOutstanding ? 9 : 7;
+      const gap = 6;
+      const labelW = font.widthOfTextAtSize(t.label, labelSize);
+      const valueW = font.widthOfTextAtSize(t.value, valueSize);
+      if (labelW + valueW + gap > contentWidth) {
+        const scale = (contentWidth - gap) / (labelW + valueW);
+        labelSize = Math.max(6, labelSize * scale);
+        valueSize = Math.max(6, valueSize * scale);
+      }
+      drawText(page, t.label, margin, y, { font, size: labelSize, color, align: "left", fonts });
+      drawText(page, t.value, margin + contentWidth, y, { font, size: valueSize, color, align: "right", fonts });
+    } else {
+      // Shrink very large amounts so they never collide with the label.
+      let valueSize = size;
+      const valueTextWidth = font.widthOfTextAtSize(t.value, valueSize);
+      if (valueTextWidth > valueWidth) {
+        valueSize = Math.max(7, size * (valueWidth / valueTextWidth));
+      }
+      drawText(page, t.label, totalsStartX + labelWidth - 8, y, { font, size, color, align: "right", maxWidth: labelWidth - 10, fonts });
+      drawText(page, t.value, totalsStartX + labelWidth + valueWidth, y, { font, size: valueSize, color, align: "right", maxWidth: valueWidth, fonts });
+    }
+    y -= size + (isThermal ? 2 : 4);
   }
 
   // ===== FOOTER =====
-  y -= 5;
-  drawLine(y, rgb(0.8, 0.8, 0.8), isThermal ? 0.5 : 1);
-  y -= 5;
+  y -= isThermal ? 5 : 15;
 
-  if (invoice.notes) {
-    y = drawText("Notes:", margin, y, { font: fontBold, size: isThermal ? 7 : 9 });
-    const noteLines = invoice.notes.split("\n");
-    for (const note of noteLines) {
-      y = drawText(note, margin, y, { size: isThermal ? 7 : 9, color: rgb(0.3, 0.3, 0.3) });
-    }
-    y -= 5;
-  }
-
-  if (invoice.terms_conditions) {
-    y = drawText("Terms & Conditions:", margin, y, { font: fontBold, size: isThermal ? 7 : 9 });
-    const termLines = invoice.terms_conditions.split("\n");
-    for (const term of termLines) {
-      y = drawText(term, margin, y, { size: isThermal ? 7 : 9, color: rgb(0.3, 0.3, 0.3) });
-    }
-    y -= 5;
-  }
-
-  // Footer text
-  if (settings.footer_text) {
-    y = drawText(settings.footer_text, pageWidth / 2, y, { size: isThermal ? 7 : 8, align: "center", color: rgb(0.5, 0.5, 0.5) });
-  }
-
-  // Page numbers for multi-page (non-thermal)
-  if (!isThermal) {
-    const pages = pdfDoc.getPages();
-    for (let i = 0; i < pages.length; i++) {
-      const p = pages[i];
-      p.drawText(`Page ${i + 1} of ${pages.length}`, {
-        x: pageWidth / 2 - 30,
-        y: 20,
-        size: 8,
-        font,
-        color: rgb(0.5, 0.5, 0.5),
-      });
-    }
-  }
-
-  // Adjust thermal page height to content
-  if (isThermal) {
-    const usedHeight = pageHeight - y + margin;
-    const newPage = pdfDoc.addPage([pageWidth, usedHeight + margin]);
-    // Copy content would be complex, so we'll just set a reasonable max height
-    // In production, you'd measure content first or use a different approach
-  }
-
-  return pdfDoc.save();
-}
-
-export async function generateReceiptPDF(receipt: any, settings: BusinessSettings): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.create();
-  const page = pdfDoc.addPage(PageSizes.A4);
-  const { width: pageWidth, height: pageHeight } = page.getSize();
-  
-  const font = await loadFont(pdfDoc, "Helvetica");
-  const fontBold = await loadFont(pdfDoc, "Helvetica-Bold");
-  
-  const margin = 40;
-  let y = pageHeight - margin;
-
-  const drawText = (text: string, x: number, yPos: number, options: any = {}) => {
-    const { font: f = font, size = 10, color = rgb(0, 0, 0), align = "left" } = options;
-    const textWidth = f.widthOfTextAtSize(text, size);
-    let drawX = x;
-    if (align === "center") drawX = x - textWidth / 2;
-    else if (align === "right") drawX = x - textWidth;
-    page.drawText(text, { x: drawX, y: yPos, size, font: f, color });
-    return yPos - size - 4;
-  };
-
-  // Header
-  y = drawText(settings.business_name || "Your Company", margin, y, { font: fontBold, size: 20, color: rgb(0.1, 0.3, 0.6) });
-  y = drawText("PAYMENT RECEIPT", pageWidth - margin, y, { font: fontBold, size: 18, align: "right", color: rgb(0.1, 0.3, 0.6) });
-  y -= 10;
-
-  // Receipt details
-  const details = [
-    { label: "Receipt #:", value: receipt.receipt_number },
-    { label: "Date:", value: new Date(receipt.received_date).toLocaleDateString("en-GB") },
-    { label: "Customer:", value: receipt.customer_name },
-    { label: "Method:", value: receipt.payment_method === "bank_transfer" ? "Bank Transfer" : receipt.payment_method === "easypaisa" ? "Easypaisa" : "TRON/TRX" },
-    { label: "Reference:", value: receipt.payment_reference || "-" },
-  ];
-
-  for (const d of details) {
-    y = drawText(`${d.label} ${d.value}`, margin, y, { font: d.label === "Receipt #:" ? fontBold : font, size: 10 });
-  }
-
-  y -= 10;
-  
-  // Amount
-  const drawAmount = (label: string, amount: number, currency: string) => {
-    const symbols: Record<string, string> = { PKR: "₨", USD: "$", AED: "د.إ", SAR: "﷼", EUR: "€", GBP: "£" };
-    const symbol = symbols[currency] || currency;
-    const formatted = `${symbol}${amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-    y = drawText(label, margin, y, { font: fontBold, size: 14 });
-    drawText(formatted, pageWidth - margin, y + 14, { font: fontBold, size: 14, align: "right" });
+  // Payment Terms (customer-facing) - only for A4 templates
+  if (!isThermal && data.invoice.payment_terms) {
+    y -= 10;
+    const termsLabel = "Payment Terms:";
+    const termsX = margin;
+    drawText(page, termsLabel, termsX, y, { font: fonts.bold, size: 9, color: primaryColor, fonts });
+    y = drawText(page, data.invoice.payment_terms, termsX + 80, y, { font: fonts.regular, size: 9, color: textColor, maxWidth: contentWidth - 80, wrap: true, fonts });
     y -= 20;
-  };
-
-  drawAmount("Amount Received:", receipt.amount, receipt.currency);
-  
-  if (receipt.invoice_id) {
-    y = drawText(`Applied to Invoice: ${receipt.invoice_id}`, margin, y, { font: fontBold, size: 10 });
   }
 
-  y -= 20;
-  y = drawText("Thank you for your payment!", pageWidth / 2, y, { font: fontBold, size: 12, align: "center", color: rgb(0.1, 0.3, 0.6) });
+  if (data.settings.footer_text) {
+    const centerX = margin + contentWidth / 2;
+    y = drawText(page, data.settings.footer_text, centerX, y, {
+      font: fonts.regular, size: isThermal ? 7 : 9, color: darkGray, align: "center", maxWidth: contentWidth, wrap: true, fonts
+    });
+  }
+
+  if (isThermal) {
+    y -= 5;
+    const centerX = margin + contentWidth / 2;
+    y = drawText(page, "Thank you for your business!", centerX, y, { font: fonts.bold, size: 8, color: textColor, align: "center", fonts });
+    y = drawText(page, "Visit again", centerX, y - 2, { font: fonts.regular, size: 7, color: darkGray, align: "center", fonts });
+  } else if (isPremium) {
+    y -= 20;
+    const centerX = margin + contentWidth / 2;
+    drawText(page, "Thank you for your business", centerX, y, { font: fonts.regular, size: 10, color: primaryColor, align: "center", fonts });
+    if (data.settings.website) {
+      drawText(page, data.settings.website, centerX, y - 14, { font: fonts.regular, size: 9, color: darkGray, align: "center", fonts });
+    }
+  } else {
+    // Standard template: add thank you message
+    y -= 15;
+    const centerX = margin + contentWidth / 2;
+    drawText(page, "Thank you for your business", centerX, y, { font: fonts.regular, size: 10, color: primaryColor, align: "center", fonts });
+  }
+
+  // ===== THERMAL TRIM =====
+  if (isThermal) {
+    const usedHeight = requiredHeight - y - margin;
+    // Content is anchored from the top, so shrinking the page would clip the
+    // header. Only ever expand when the estimate was too small.
+    const finalPageHeight = Math.max(requiredHeight, usedHeight + margin * 2, 200);
+    page.setSize(layout.pageWidth, finalPageHeight);
+  }
 
   return pdfDoc.save();
 }

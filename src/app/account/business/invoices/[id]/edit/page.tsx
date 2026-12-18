@@ -4,13 +4,15 @@ import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { BusinessSettings, BusinessCustomer, BusinessProduct, SalesInvoice, SalesInvoiceLine } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 
 const UNITS = ["PCS", "KG", "M", "CM", "L", "ML", "BOX", "PACK", "DOZEN", "SET", "ROLL", "BAG", "BOTTLE", "CAN", "JAR", "TUBE", "SHEET", "M2", "M3", "FT", "IN", "YD", "OZ", "LB", "TON"];
 
-export default function InvoiceEditPage({ params }: { params: { id: string } }) {
+function InvoiceEditPageInner({ params }: { params: Promise<{ id: string }> }) {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
+  const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [customers, setCustomers] = useState<BusinessCustomer[]>([]);
@@ -20,6 +22,7 @@ export default function InvoiceEditPage({ params }: { params: { id: string } }) 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [invoice, setInvoice] = useState({
     invoice_date: new Date().toISOString().split("T")[0],
@@ -139,11 +142,13 @@ export default function InvoiceEditPage({ params }: { params: { id: string } }) 
 
       // Load invoice
       const { id } = await params;
+      setInvoiceId(id);
       const response = await fetch(`/api/business/invoices/${id}`);
       const result = await response.json();
       
-      if (result.data) {
-        const inv = result.data;
+      if (result.data?.invoice) {
+        const inv = result.data.invoice;
+        const lines = result.data.lines || [];
         setInvoice({
           invoice_date: inv.invoice_date,
           due_date: inv.due_date || "",
@@ -167,11 +172,15 @@ export default function InvoiceEditPage({ params }: { params: { id: string } }) 
           terms_conditions: inv.terms_conditions || "",
           notes: inv.notes || "",
           is_draft: inv.is_draft,
-          lines: inv.sales_invoice_lines?.map((line: any, index: number) => ({
+          lines: lines.map((line: any, index: number) => ({
             ...line,
             line_number: index + 1,
-          })) || [],
+          })),
         });
+      } else {
+        // Load failed — show error and disable saving
+        setLoadFailed(true);
+        setMessage({ text: result.error || "Failed to load invoice data. Editing is disabled.", type: "error" });
       }
 
       setLoading(false);
@@ -354,6 +363,11 @@ export default function InvoiceEditPage({ params }: { params: { id: string } }) 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    if (loadFailed) {
+      setMessage({ text: "Cannot save: invoice data failed to load", type: "error" });
+      return;
+    }
     
     if (!settings) {
       setMessage({ text: "Please configure business settings first", type: "error" });
@@ -935,14 +949,22 @@ export default function InvoiceEditPage({ params }: { params: { id: string } }) 
 
         {/* Actions */}
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
-            {saving ? "Saving..." : "Update Invoice"}
+          <button type="submit" className="btn btn-primary btn-lg" disabled={saving || loadFailed}>
+            {saving ? "Saving..." : loadFailed ? "Load Failed — Cannot Save" : "Update Invoice"}
           </button>
-          <Link href={`/account/business/invoices/${params.id}`} className="btn btn-secondary btn-lg">
+          <Link href={invoiceId ? `/account/business/invoices/${invoiceId}` : "/account/business/invoices"} className="btn btn-secondary btn-lg">
             Cancel
           </Link>
         </div>
       </form>
     </DashboardShell>
+  );
+}
+
+export default function InvoiceEditPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <SubscriptionGate title="Edit Invoice">
+      <InvoiceEditPageInner params={params} />
+    </SubscriptionGate>
   );
 }

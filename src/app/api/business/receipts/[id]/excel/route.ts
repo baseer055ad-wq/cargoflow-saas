@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { checkBusinessAccessForUser, subscriptionGateResponse } from "@/lib/business/access";
 import ExcelJS from "exceljs";
+import { getPaymentMethodLabel } from "@/lib/business/payment-methods";
 
 export async function GET(
   request: NextRequest,
@@ -15,22 +17,35 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { data: receipt } = await supabase
+    // Subscription entitlement gate (Business & Retail requires an active subscription)
+    const subscriptionGate = await checkBusinessAccessForUser(supabase, user);
+    if (!subscriptionGate.allowed) {
+      return subscriptionGateResponse(subscriptionGate);
+    }
+
+    // payment_receipts has no relationship to business_payment_accounts —
+    // only join through invoice_payments → sales_invoices
+    const { data: receipt, error: receiptError } = await supabase
       .from("payment_receipts")
       .select(`
         *,
-        invoice_payments!inner (
+        invoice_payments!left (
           *,
           sales_invoices!inner (
             *,
-            business_customers!left (*)
+            business_customers!left (*),
+            business_settings!left (*)
           )
-        ),
-        business_payment_accounts!left (*)
+        )
       `)
       .eq("id", id)
       .eq("user_id", user.id)
       .maybeSingle();
+
+    if (receiptError) {
+      console.error("Receipt query error:", receiptError.message);
+      return NextResponse.json({ error: "Failed to load receipt" }, { status: 500 });
+    }
 
     if (!receipt) {
       return NextResponse.json({ error: "Receipt not found" }, { status: 404 });
@@ -39,7 +54,7 @@ export async function GET(
     const payment = receipt.invoice_payments as any;
     const invoice = payment?.sales_invoices as any;
     const customer = invoice?.business_customers as any;
-    const paymentAccount = receipt.business_payment_accounts as any;
+    const settings = invoice?.business_settings as any;
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Receipt");
@@ -54,19 +69,29 @@ export async function GET(
 
     const titleStyle = {
       font: { bold: true, size: 18, color: { argb: "1E3A5F" } },
+      alignment: { horizontal: "left" as const },
     };
 
     const labelStyle = {
       font: { bold: true, size: 10 },
+      alignment: { horizontal: "left" as const },
     };
 
     const valueStyle = {
       font: { size: 10 },
+      alignment: { horizontal: "left" as const },
+    };
+
+    const numericValueStyle = {
+      font: { size: 10 },
+      alignment: { horizontal: "right" as const },
+      numFmt: '#,##0.00',
     };
 
     const amountStyle = {
       font: { bold: true, size: 14, color: { argb: "006600" } },
       alignment: { horizontal: "right" as const },
+      numFmt: '#,##0.00',
     };
 
     sheet.columns = [
@@ -76,15 +101,15 @@ export async function GET(
 
     let row = 1;
 
-    // Company info
-    if (invoice?.company_name) {
-      sheet.getCell(`A${row}`).value = invoice.company_name;
+    // Business info
+    if (settings?.business_name) {
+      sheet.getCell(`A${row}`).value = settings.business_name;
       sheet.getCell(`A${row}`).style = titleStyle;
       row++;
     }
 
-    if (invoice?.company_address) {
-      sheet.getCell(`A${row}`).value = invoice.company_address;
+    if (settings?.business_address) {
+      sheet.getCell(`A${row}`).value = settings.business_address;
       sheet.getCell(`A${row}`).style = { font: { size: 9, color: { argb: "666666" } } };
       row++;
     }
@@ -103,12 +128,12 @@ export async function GET(
       { label: "Date:", value: new Date(receipt.receipt_date).toLocaleDateString("en-GB") },
       { label: "Invoice #:", value: invoice?.invoice_number || "N/A" },
       { label: "Customer:", value: customer?.customer_name || invoice?.customer_name || "N/A" },
-      { label: "Payment Method:", value: receipt.payment_method },
-      { label: "Reference:", value: receipt.reference_number || "—" },
+      { label: "Payment Method:", value: getPaymentMethodLabel(receipt.payment_method) },
+      { label: "Reference:", value: receipt.transaction_reference || "—" },
     ];
 
-    if (receipt.tron_tx_id) {
-      details.push({ label: "TRX TXID:", value: receipt.tron_tx_id });
+    if (payment?.tron_tx_id) {
+      details.push({ label: "TRX TXID:", value: payment.tron_tx_id });
     }
 
     for (const detail of details) {
@@ -122,9 +147,9 @@ export async function GET(
     row++;
 
     // Amount
-    sheet.getCell(`A${row}`).value = "Amount Received:";
+    sheet.getCell(`A${row}`).value = `Amount Received (${invoice?.currency || "PKR"}):`;
     sheet.getCell(`A${row}`).style = { font: { bold: true, size: 12 } };
-    sheet.getCell(`B${row}`).value = `${receipt.currency} ${receipt.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    sheet.getCell(`B${row}`).value = receipt.amount_received;
     sheet.getCell(`B${row}`).style = amountStyle;
     row += 2;
 
@@ -148,90 +173,66 @@ export async function GET(
       
       sheet.getCell(`A${row}`).value = "Invoice Total:";
       sheet.getCell(`A${row}`).style = labelStyle;
-      sheet.getCell(`B${row}`).value = `${invoice.currency} ${invoice.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-      sheet.getCell(`B${row}`).style = valueStyle;
+      // Numeric cell with currency formatting
+      sheet.getCell(`B${row}`).value = invoice.grand_total;
+      sheet.getCell(`B${row}`).style = { ...valueStyle, numFmt: '#,##0.00' };
       row++;
       
-      sheet.getCell(`A${row}`).value = "Outstanding:";
+      sheet.getCell(`A${row}`).value = "Previous Balance:";
       sheet.getCell(`A${row}`).style = labelStyle;
-      sheet.getCell(`B${row}`).value = `${invoice.currency} ${invoice.outstanding_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-      sheet.getCell(`B${row}`).style = valueStyle;
+      sheet.getCell(`B${row}`).value = invoice.previous_balance;
+      sheet.getCell(`B${row}`).style = { ...valueStyle, numFmt: '#,##0.00' };
+      row++;
+      
+      sheet.getCell(`A${row}`).value = "Amount Received (This Receipt):";
+      sheet.getCell(`A${row}`).style = labelStyle;
+      sheet.getCell(`B${row}`).value = receipt.amount_received;
+      sheet.getCell(`B${row}`).style = { ...valueStyle, numFmt: '#,##0.00' };
+      row++;
+      
+      // CRITICAL: Use receipt's historical remaining_balance, not current invoice balance
+      sheet.getCell(`A${row}`).value = "Outstanding (at issuance):";
+      sheet.getCell(`A${row}`).style = labelStyle;
+      sheet.getCell(`B${row}`).value = receipt.remaining_balance;
+      sheet.getCell(`B${row}`).style = { ...valueStyle, numFmt: '#,##0.00' };
       row += 2;
     }
 
-    // Payment account
-    if (paymentAccount) {
-      sheet.getCell(`A${row}`).value = "Payment Received To:";
+    // Payment details
+    if (payment) {
+      sheet.getCell(`A${row}`).value = "Payment Details:";
       sheet.getCell(`A${row}`).style = { font: { bold: true, size: 10 } };
       row++;
 
-      if (receipt.payment_method === "Bank Transfer") {
-        sheet.getCell(`A${row}`).value = "Account Title:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.account_title;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
+      const paymentDetails = [
+        { label: "Method:", value: getPaymentMethodLabel(receipt.payment_method), style: valueStyle },
+        { label: `Amount (${invoice?.currency || "PKR"}):`, value: payment.amount, style: numericValueStyle },
+        { label: "Date:", value: new Date(payment.payment_date).toLocaleDateString("en-GB"), style: valueStyle },
+        { label: "Reference:", value: payment.transaction_reference || "—", style: valueStyle },
+      ];
 
-        sheet.getCell(`A${row}`).value = "Bank:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.bank_name;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        sheet.getCell(`A${row}`).value = "Account Number:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.account_number;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        if (paymentAccount.iban) {
-          sheet.getCell(`A${row}`).value = "IBAN:";
-          sheet.getCell(`A${row}`).style = labelStyle;
-          sheet.getCell(`B${row}`).value = paymentAccount.iban;
-          sheet.getCell(`B${row}`).style = valueStyle;
-          row++;
-        }
-      } else if (receipt.payment_method === "Easypaisa") {
-        sheet.getCell(`A${row}`).value = "Account Title:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.account_title;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        sheet.getCell(`A${row}`).value = "Easypaisa Number:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.account_number;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        if (paymentAccount.iban) {
-          sheet.getCell(`A${row}`).value = "CNIC:";
-          sheet.getCell(`A${row}`).style = labelStyle;
-          sheet.getCell(`B${row}`).value = paymentAccount.iban;
-          sheet.getCell(`B${row}`).style = valueStyle;
-          row++;
-        }
-      } else if (receipt.payment_method === "TRON (TRX)") {
-        sheet.getCell(`A${row}`).value = "TRON Wallet:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = paymentAccount.account_number;
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        sheet.getCell(`A${row}`).value = "Network:";
-        sheet.getCell(`A${row}`).style = labelStyle;
-        sheet.getCell(`B${row}`).value = "TRON Mainnet (TRX only)";
-        sheet.getCell(`B${row}`).style = valueStyle;
-        row++;
-
-        if (receipt.tron_tx_id) {
-          sheet.getCell(`A${row}`).value = "Transaction ID:";
-          sheet.getCell(`A${row}`).style = labelStyle;
-          sheet.getCell(`B${row}`).value = receipt.tron_tx_id;
-          sheet.getCell(`B${row}`).style = valueStyle;
-          row++;
-        }
+      if (payment.tron_tx_id) {
+        paymentDetails.push({ label: "TRX TXID:", value: payment.tron_tx_id, style: valueStyle });
       }
+
+      for (const detail of paymentDetails) {
+        sheet.getCell(`A${row}`).value = detail.label;
+        sheet.getCell(`A${row}`).style = labelStyle;
+        sheet.getCell(`B${row}`).value = detail.value;
+        sheet.getCell(`B${row}`).style = detail.style;
+        row++;
+      }
+
+      // Cumulative Paid at Issuance (mirrors PDF logic)
+      if (invoice) {
+        const cumulativePaid = Math.round(((invoice.grand_total || 0) + (invoice.previous_balance || 0) - (receipt.remaining_balance || 0)) * 100) / 100;
+        sheet.getCell(`A${row}`).value = `Cumulative Paid (at issuance, ${invoice?.currency || "PKR"}):`;
+        sheet.getCell(`A${row}`).style = labelStyle;
+        sheet.getCell(`B${row}`).value = cumulativePaid;
+        sheet.getCell(`B${row}`).style = numericValueStyle;
+        row++;
+      }
+
       row++;
     }
 
@@ -246,8 +247,20 @@ export async function GET(
       row++;
     }
 
+    // Authorised signatory
+    if (receipt.authorised_signatory) {
+      row++;
+      sheet.getCell(`A${row}`).value = "Authorised Signatory:";
+      sheet.getCell(`A${row}`).style = labelStyle;
+      sheet.getCell(`B${row}`).value = receipt.authorised_signatory;
+      sheet.getCell(`B${row}`).style = valueStyle;
+      row++;
+    }
+
     row++;
-    sheet.getCell(`A${row}`).value = "This is a computer-generated receipt. No signature required.";
+    sheet.getCell(`A${row}`).value = receipt.authorised_signatory
+      ? "This is a computer-generated receipt issued by the authorised signatory named above."
+      : "This is a computer-generated receipt. No signature required.";
     sheet.getCell(`A${row}`).style = { font: { size: 8, color: { argb: "999999" } } };
     sheet.mergeCells(`A${row}:B${row}`);
 

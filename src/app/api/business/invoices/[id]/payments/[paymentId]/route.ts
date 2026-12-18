@@ -1,10 +1,28 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
-import { isAdminRole } from "@/lib/auth";
+import { checkBusinessAccess, subscriptionGateResponse } from "@/lib/business/access";
+import { logAudit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+function rpcErrorStatus(code: string | undefined): number {
+  switch (code) {
+    case "not_found": return 404;
+    case "forbidden": return 403;
+    case "subscription_required":
+    case "subscription_pending": return 403;
+    case "auth_required": return 401;
+    case "already_verified":
+    case "rejected_cannot_verify":
+    case "not_deletable":
+    case "concurrent_modification":
+    case "ledger_mismatch": return 409;
+    case "validation": return 400;
+    default: return 500;
+  }
+}
 
 export async function PATCH(
   request: Request,
@@ -15,131 +33,131 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
+  }
+
   const { id, paymentId } = await params;
   const body = await request.json();
   const supabase = await createClient();
 
-  // Verify invoice ownership
-  const { data: invoice } = await supabase
-    .from("sales_invoices")
-    .select("*")
-    .eq("id", id)
-    .eq("user_id", context.user.id)
-    .maybeSingle();
-
-  if (!invoice) {
-    return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+  if (body.status && !["verified", "rejected", "pending"].includes(body.status)) {
+    return NextResponse.json({ error: "Invalid payment status" }, { status: 400 });
   }
 
-  // Only admin can verify/reject payments
-  const isAdmin = await isAdminRole(context.user.id);
-  if (!isAdmin && (body.status === "verified" || body.status === "rejected")) {
-    return NextResponse.json({ error: "Only admins can verify payments" }, { status: 403 });
-  }
-
-  // Get payment before update
+  // Scope the payment to this invoice and the signed-in owner. The RPC also
+  // verifies ownership and locks both payment and invoice rows.
   const { data: existingPayment } = await supabase
     .from("invoice_payments")
     .select("*")
     .eq("id", paymentId)
     .eq("invoice_id", id)
+    .eq("user_id", context.user.id)
     .maybeSingle();
 
   if (!existingPayment) {
     return NextResponse.json({ error: "Payment not found" }, { status: 404 });
   }
 
-  const updateData: any = {
-    ...body,
-    updated_at: new Date().toISOString(),
-  };
-
   if (body.status === "verified") {
-    updateData.verified_by = context.user.id;
-    updateData.verified_at = new Date().toISOString();
-    updateData.admin_note = body.admin_note;
-  }
+    const { data: rpcResult, error: rpcError } = await supabase.rpc(
+      "verify_invoice_payment",
+      { p_payment_id: paymentId, p_admin_note: body.admin_note ?? null }
+    );
 
-  const { data: payment, error } = await supabase
-    .from("invoice_payments")
-    .update(updateData)
-    .eq("id", paymentId)
-    .eq("invoice_id", id)
-    .select()
-    .maybeSingle();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  if (!payment) {
-    return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-  }
-
-  // If verified, update invoice and create receipt
-  if (body.status === "verified" && existingPayment.status !== "verified") {
-    const newAmountPaid = (invoice.amount_paid || 0) + payment.amount;
-    const newRemainingBalance = invoice.grand_total + (invoice.previous_balance || 0) - newAmountPaid;
-
-    let payment_status: "unpaid" | "partial" | "paid" | "overdue" = "unpaid";
-    if (newRemainingBalance <= 0.005) {
-      payment_status = "paid";
-    } else if (newAmountPaid > 0) {
-      payment_status = "partial";
-    } else if (invoice.due_date && new Date(invoice.due_date) < new Date()) {
-      payment_status = "overdue";
+    if (rpcError) {
+      return NextResponse.json({ error: rpcError.message }, { status: 500 });
+    }
+    if (!rpcResult?.success) {
+      return NextResponse.json(
+        { error: rpcResult?.error || "Failed to verify payment", code: rpcResult?.code },
+        { status: rpcErrorStatus(rpcResult?.code) }
+      );
     }
 
-    // Update invoice
-    await supabase
-      .from("sales_invoices")
-      .update({
-        amount_paid: newAmountPaid,
-        remaining_balance: newRemainingBalance,
-        payment_status,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id);
+    try {
+      await logAudit({
+        actorId: context.user.id,
+        action: "payment_verified",
+        entityType: "invoice_payment",
+        entityId: paymentId,
+        details: {
+          invoice_id: id,
+          payment_number: rpcResult.payment?.payment_number,
+          amount: rpcResult.payment?.amount,
+          payment_method: rpcResult.payment?.payment_method,
+          new_remaining_balance: rpcResult.remaining_balance,
+          invoice_payment_status: rpcResult.invoice_status,
+        },
+      });
+    } catch {
+      // Audit logging must not fail a committed verification.
+    }
 
-    // Create receipt
-    const { data: receiptNumberData } = await supabase
-      .rpc("get_next_receipt_number", { p_business_settings_id: invoice.business_settings_id });
-
-    const receipt_number = receiptNumberData || `RCT-${String(Date.now()).slice(-5)}`;
-
-    await supabase.from("payment_receipts").insert({
-      user_id: context.user.id,
-      business_settings_id: invoice.business_settings_id,
-      invoice_id: id,
-      payment_id: payment.id,
-      receipt_number,
-      receipt_date: payment.payment_date,
-      customer_name: invoice.customer_name,
-      amount_received: payment.amount,
-      payment_method: payment.payment_method,
-      transaction_reference: payment.transaction_reference,
-      remaining_balance: newRemainingBalance,
-      authorised_signatory: invoice.authorised_signatory_name,
-      notes: `Payment received for invoice ${invoice.invoice_number}`,
+    return NextResponse.json({
+      data: rpcResult.payment,
+      receipt: rpcResult.receipt,
+      invoice_status: rpcResult.invoice_status,
+      remaining_balance: rpcResult.remaining_balance,
     });
-
-    // Update customer outstanding balance
-    if (invoice.customer_id) {
-      const { data: invoices } = await supabase
-        .from("sales_invoices")
-        .select("remaining_balance")
-        .eq("customer_id", invoice.customer_id)
-        .eq("is_archived", false);
-
-      const total_outstanding = invoices?.reduce((sum, inv) => sum + (inv.remaining_balance || 0), 0) || 0;
-      await supabase
-        .from("business_customers")
-        .update({ outstanding_balance: total_outstanding })
-        .eq("id", invoice.customer_id);
-    }
   }
 
-  return NextResponse.json({ data: payment });
+  if (body.status === "rejected") {
+    if (existingPayment.status === "verified") {
+      return NextResponse.json(
+        { error: "Verified payments are permanent financial records and cannot be rejected. Create a correction instead." },
+        { status: 409 }
+      );
+    }
+    if (existingPayment.status === "rejected") {
+      return NextResponse.json({ error: "Payment is already rejected" }, { status: 409 });
+    }
+
+    // Rejection is a guarded non-financial transition: only pending -> rejected,
+    // only admin_note may be supplied. Triggers enforce the same rule.
+    const { data: payment, error } = await supabase
+      .from("invoice_payments")
+      .update({ status: "rejected", admin_note: body.admin_note ?? null })
+      .eq("id", paymentId)
+      .eq("invoice_id", id)
+      .eq("user_id", context.user.id)
+      .eq("status", "pending")
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (!payment) {
+      return NextResponse.json({ error: "Payment could not be rejected (status changed)" }, { status: 409 });
+    }
+
+    try {
+      await logAudit({
+        actorId: context.user.id,
+        action: "payment_rejected",
+        entityType: "invoice_payment",
+        entityId: paymentId,
+        details: {
+          invoice_id: id,
+          payment_number: payment.payment_number,
+          amount: payment.amount,
+          payment_method: payment.payment_method,
+          admin_note: body.admin_note,
+        },
+      });
+    } catch {
+      // Audit logging must not fail the committed rejection.
+    }
+
+    return NextResponse.json({ data: payment });
+  }
+
+  // "pending" (or omitted status) is a no-op read: recorded payments never move
+  // backwards and financial fields are immutable.
+  return NextResponse.json({ data: existingPayment });
 }
 
 export async function DELETE(
@@ -151,30 +169,58 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Subscription entitlement gate (Business & Retail requires an active subscription)
+  const subscriptionGate = await checkBusinessAccess(context);
+  if (!subscriptionGate.allowed) {
+    return subscriptionGateResponse(subscriptionGate);
+  }
+
   const { id, paymentId } = await params;
   const supabase = await createClient();
 
-  // Only allow deletion of pending payments
-  const { data: payment } = await supabase
+  const { data: existingPayment } = await supabase
     .from("invoice_payments")
     .select("*")
     .eq("id", paymentId)
     .eq("invoice_id", id)
-    .eq("status", "pending")
+    .eq("user_id", context.user.id)
     .maybeSingle();
 
-  if (!payment) {
-    return NextResponse.json({ error: "Payment not found or cannot be deleted" }, { status: 404 });
+  if (!existingPayment) {
+    return NextResponse.json({ error: "Payment not found" }, { status: 404 });
   }
 
-  const { error } = await supabase
-    .from("invoice_payments")
-    .delete()
-    .eq("id", paymentId)
-    .eq("invoice_id", id);
+  const { data: rpcResult, error: rpcError } = await supabase.rpc(
+    "delete_invoice_payment",
+    { p_payment_id: paymentId }
+  );
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (rpcError) {
+    return NextResponse.json({ error: rpcError.message }, { status: 500 });
+  }
+  if (!rpcResult?.success) {
+    return NextResponse.json(
+      { error: rpcResult?.error || "Failed to delete payment", code: rpcResult?.code },
+      { status: rpcErrorStatus(rpcResult?.code) }
+    );
+  }
+
+  try {
+    await logAudit({
+      actorId: context.user.id,
+      action: "payment_deleted",
+      entityType: "invoice_payment",
+      entityId: paymentId,
+      details: {
+        invoice_id: id,
+        payment_number: existingPayment.payment_number,
+        amount: existingPayment.amount,
+        payment_method: existingPayment.payment_method,
+        status: existingPayment.status,
+      },
+    });
+  } catch {
+    // Audit logging must not fail the committed deletion.
   }
 
   return NextResponse.json({ success: true });

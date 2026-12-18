@@ -55,8 +55,11 @@ export const paymentSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid payment date")
     .refine((value) => {
-      const date = new Date(`${value}T23:59:59`);
-      return date.getTime() <= Date.now() + 86_400_000;
+      // Use UTC for subscription payments (simpler, server-side validated)
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const inputDate = new Date(`${value}T00:00:00Z`);
+      return inputDate <= today;
     }, "Payment date cannot be in the future"),
 });
 

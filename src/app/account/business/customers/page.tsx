@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { BusinessCustomer } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 
-export default function CustomersPage() {
+function CustomersPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [customers, setCustomers] = useState<BusinessCustomer[]>([]);
@@ -490,5 +491,12 @@ export default function CustomersPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+export default function CustomersPage() {
+  return (
+    <SubscriptionGate title="Customer Directory">
+      <CustomersPageInner />
+    </SubscriptionGate>
   );
 }

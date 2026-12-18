@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
+import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { BusinessSettings, BusinessCustomer, BusinessProduct, SalesInvoice, SalesInvoiceLine } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
 
 const UNITS = ["PCS", "KG", "M", "CM", "L", "ML", "BOX", "PACK", "DOZEN", "SET", "ROLL", "BAG", "BOTTLE", "CAN", "JAR", "TUBE", "SHEET", "M2", "M3", "FT", "IN", "YD", "OZ", "LB", "TON"];
 
-export default function InvoiceGeneratorPage() {
+function InvoiceGeneratorPageInner() {
   const [profile, setProfile] = useState<{ full_name: string | null; company_name: string | null; email: string; role: "customer" | "admin" | "owner" } | null>(null);
   const [subscription, setSubscription] = useState<{ plan: "monthly" | "yearly"; status: string; expires_at: string } | null>(null);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
@@ -19,6 +21,10 @@ export default function InvoiceGeneratorPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
+  const router = useRouter();
+  
+  // Confirmation screen state
+  const [createdInvoice, setCreatedInvoice] = useState<{ id: string; invoice_number: string; grand_total: number; currency: string } | null>(null);
 
   // Invoice form state
   const [invoice, setInvoice] = useState({
@@ -317,9 +323,8 @@ export default function InvoiceGeneratorPage() {
 
   const totals = calculateTotals();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
+  // Handle creating invoice and optionally redirecting/printing
+  const createInvoice = async (action: 'save' | 'print' | 'pdf' | 'excel') => {
     if (!settings) {
       setMessage({ text: "Please configure business settings first", type: "error" });
       return;
@@ -370,47 +375,123 @@ export default function InvoiceGeneratorPage() {
         throw new Error(result.error || "Failed to create invoice");
       }
 
-      setMessage({ text: "Invoice created successfully!", type: "success" });
+      const newInvoiceId = result.data?.id;
+      const newInvoiceNumber = result.data?.invoice_number;
+      const newInvoiceTotal = result.data?.grand_total;
+      const newInvoiceCurrency = result.data?.currency;
       
-      // Reset form for new invoice
-      setInvoice({
-        invoice_date: new Date().toISOString().split("T")[0],
-        due_date: "",
-        purchase_order_ref: "",
-        currency: settings.default_currency,
-        exchange_rate: 1,
-        customer_id: "",
-        customer_name: "",
-        customer_company_name: "",
-        customer_address: "",
-        customer_phone: "",
-        customer_email: "",
-        customer_reference: "",
-        payment_terms: "",
-        discount_type: "none",
-        discount_value: 0,
-        delivery_charges: 0,
-        additional_charges: 0,
-        previous_balance: 0,
-        template_id: "standard",
-        terms_conditions: "",
-        notes: "",
-        is_draft: false,
-        lines: [],
+      if (!newInvoiceId) {
+        throw new Error("Invoice created but no ID returned");
+      }
+
+      // Store created invoice info for confirmation screen
+      setCreatedInvoice({
+        id: newInvoiceId,
+        invoice_number: newInvoiceNumber || "N/A",
+        grand_total: newInvoiceTotal || totals.grand_total,
+        currency: newInvoiceCurrency || invoice.currency,
       });
-      
-      // Reload customers to update outstanding balances
-      const { data: customersData } = await supabase
-        .from("business_customers")
-        .select("*")
-        .eq("user_id", (await supabase.auth.getUser()).data.user?.id)
-        .order("customer_name", { ascending: true });
-      if (customersData) setCustomers(customersData as any);
-      
+
+      // Handle post-creation actions
+      if (action === 'print') {
+        // Navigate to print page directly
+        router.push(`/account/business/invoices/${newInvoiceId}/print`);
+        return;
+      } else if (action === 'pdf') {
+        // Trigger PDF download
+        const pdfResponse = await fetch(`/api/business/invoices/${newInvoiceId}/pdf?template=${invoice.template_id}`);
+        if (pdfResponse.ok) {
+          const blob = await pdfResponse.blob();
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${newInvoiceNumber}-${invoice.template_id}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          window.URL.revokeObjectURL(url);
+          document.body.removeChild(a);
+        } else {
+          throw new Error("Failed to generate PDF");
+        }
+      } else if (action === 'excel') {
+        // Trigger Excel download
+        const excelResponse = await fetch(`/api/business/invoices/${newInvoiceId}/excel`);
+        if (excelResponse.ok) {
+          const blob = await excelResponse.blob();
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${newInvoiceNumber}.xlsx`;
+          document.body.appendChild(a);
+          a.click();
+          window.URL.revokeObjectURL(url);
+          document.body.removeChild(a);
+        } else {
+          throw new Error("Failed to generate Excel");
+        }
+      }
+      // For 'save' action, just show confirmation screen (handled by createdInvoice state)
+
     } catch (error: any) {
       setMessage({ text: error.message || "Failed to create invoice", type: "error" });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createInvoice('save');
+  };
+
+  const handleSaveAndPrint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createInvoice('print');
+  };
+
+  const handleSaveAndDownloadPDF = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createInvoice('pdf');
+  };
+
+  const handleSaveAndDownloadExcel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createInvoice('excel');
+  };
+
+  const handleNewInvoice = () => {
+    setCreatedInvoice(null);
+    setInvoice({
+      invoice_date: new Date().toISOString().split("T")[0],
+      due_date: "",
+      purchase_order_ref: "",
+      currency: settings?.default_currency || "PKR",
+      exchange_rate: 1,
+      customer_id: "",
+      customer_name: "",
+      customer_company_name: "",
+      customer_address: "",
+      customer_phone: "",
+      customer_email: "",
+      customer_reference: "",
+      payment_terms: "",
+      discount_type: "none",
+      discount_value: 0,
+      delivery_charges: 0,
+      additional_charges: 0,
+      previous_balance: 0,
+      template_id: "standard",
+      terms_conditions: "",
+      notes: "",
+      is_draft: false,
+      lines: [],
+    });
+    setMessage(null);
+  };
+
+  const handleViewInvoice = () => {
+    if (createdInvoice) {
+      router.push(`/account/business/invoices/${createdInvoice.id}`);
     }
   };
 
@@ -946,44 +1027,95 @@ export default function InvoiceGeneratorPage() {
           </div>
         </div>
 
+        {/* Confirmation Screen */}
+        {createdInvoice && (
+          <div className="confirmation-screen" style={{ marginTop: 24, padding: 24, background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+              <div style={{ width: 48, height: 48, borderRadius: "50%", background: "#22c55e", display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontSize: 24 }}>✓</div>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 20, color: "#166534" }}>Invoice Created Successfully!</h2>
+                <p style={{ margin: 4, color: "#166534" }}>Invoice <strong>{createdInvoice.invoice_number}</strong> for <strong>{formatMoney(createdInvoice.grand_total, createdInvoice.currency)}</strong> has been saved.</p>
+              </div>
+            </div>
+            <div className="form-actions" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-primary btn-lg" onClick={handleViewInvoice}>
+                View Invoice
+              </button>
+              <button type="button" className="btn btn-secondary btn-lg" onClick={() => router.push(`/account/business/invoices/${createdInvoice.id}/print`)}>
+                🖨 Print / Save as PDF
+              </button>
+              <button type="button" className="btn btn-secondary btn-lg" onClick={async () => {
+                const res = await fetch(`/api/business/invoices/${createdInvoice.id}/pdf?template=${invoice.template_id}`);
+                if (res.ok) {
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${createdInvoice.invoice_number}-${invoice.template_id}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                }
+              }}>
+                📄 Download PDF
+              </button>
+              <button type="button" className="btn btn-secondary btn-lg" onClick={async () => {
+                const res = await fetch(`/api/business/invoices/${createdInvoice.id}/excel`);
+                if (res.ok) {
+                  const blob = await res.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${createdInvoice.invoice_number}.xlsx`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                }
+              }}>
+                📊 Download Excel
+              </button>
+              <button type="button" className="btn btn-outline btn-lg" onClick={handleNewInvoice}>
+                + New Invoice
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Actions */}
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary btn-lg" disabled={saving || invoice.lines.length === 0}>
-            {saving ? "Creating..." : "Create Invoice"}
-          </button>
-          <button type="button" className="btn btn-secondary btn-lg" onClick={() => {
-            if (confirm("Discard changes and start new invoice?")) {
-              setInvoice({
-                invoice_date: new Date().toISOString().split("T")[0],
-                due_date: "",
-                purchase_order_ref: "",
-                currency: settings.default_currency,
-                exchange_rate: 1,
-                customer_id: "",
-                customer_name: "",
-                customer_company_name: "",
-                customer_address: "",
-                customer_phone: "",
-                customer_email: "",
-                customer_reference: "",
-                payment_terms: "",
-                discount_type: "none",
-                discount_value: 0,
-                delivery_charges: 0,
-                additional_charges: 0,
-                previous_balance: 0,
-                template_id: "standard",
-                terms_conditions: "",
-                notes: "",
-                is_draft: false,
-                lines: [],
-              });
-            }
-          }}>
-            New Invoice
-          </button>
-        </div>
+        {!createdInvoice && (
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary btn-lg" disabled={saving || invoice.lines.length === 0}>
+              {saving ? "Creating..." : "Create Invoice"}
+            </button>
+            <button type="button" className="btn btn-secondary btn-lg" onClick={handleSaveAndPrint} disabled={saving || invoice.lines.length === 0}>
+              Save & Print
+            </button>
+            <button type="button" className="btn btn-secondary btn-lg" onClick={handleSaveAndDownloadPDF} disabled={saving || invoice.lines.length === 0}>
+              Save & Download PDF
+            </button>
+            <button type="button" className="btn btn-secondary btn-lg" onClick={handleSaveAndDownloadExcel} disabled={saving || invoice.lines.length === 0}>
+              Save & Download Excel
+            </button>
+            <button type="button" className="btn btn-outline btn-lg" onClick={() => {
+              if (confirm("Discard changes and start new invoice?")) {
+                handleNewInvoice();
+              }
+            }}>
+              New Invoice
+            </button>
+          </div>
+        )}
       </form>
     </DashboardShell>
+  );
+}
+
+export default function InvoiceGeneratorPage() {
+  return (
+    <SubscriptionGate title="Invoice Generator">
+      <InvoiceGeneratorPageInner />
+    </SubscriptionGate>
   );
 }

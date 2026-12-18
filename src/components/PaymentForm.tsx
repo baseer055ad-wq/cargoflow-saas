@@ -77,7 +77,7 @@ export function PaymentForm({
       </div>
       <div className="form-field">
         <label htmlFor="paymentDate">Payment date</label>
-        <input id="paymentDate" name="paymentDate" type="date" required max={new Date().toISOString().slice(0, 10)} />
+        <input id="paymentDate" name="paymentDate" type="date" required max={new Date().toISOString().split("T")[0]} />
       </div>
       <div className="form-field span2">
         <label htmlFor="receipt">Receipt (JPG, PNG or PDF, max 5 MB)</label>

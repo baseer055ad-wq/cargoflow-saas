@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { checkBusinessAccessForUser, subscriptionGateResponse } from "@/lib/business/access";
 import { createReportExcel } from "@/lib/business/invoice-excel";
 import type { SalesReport, ProductSalesReport, CustomerSalesReport, PaymentReport } from "@/lib/types";
+import { getPaymentMethodLabel } from "@/lib/business/payment-methods";
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,6 +12,12 @@ export async function POST(request: NextRequest) {
     
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Subscription entitlement gate (Business & Retail requires an active subscription)
+    const subscriptionGate = await checkBusinessAccessForUser(supabase, user);
+    if (!subscriptionGate.allowed) {
+      return subscriptionGateResponse(subscriptionGate);
     }
 
     const body = await request.json();
@@ -34,12 +42,15 @@ export async function POST(request: NextRequest) {
           .select(`
             id,
             invoice_date,
-            total_amount,
-            status,
+            grand_total,
+            amount_paid,
+            remaining_balance,
+            payment_status,
             currency,
             exchange_rate
           `)
           .eq("user_id", user.id)
+          .eq("is_archived", false)
           .gte("invoice_date", dateFrom)
           .lte("invoice_date", dateTo);
 
@@ -71,22 +82,19 @@ export async function POST(request: NextRequest) {
                 periodKey = inv.invoice_date;
             }
 
-            const amount = inv.currency === currency 
-              ? inv.total_amount 
-              : inv.total_amount * (inv.exchange_rate || 1);
-            
+            const fx = inv.currency === currency ? 1 : (inv.exchange_rate || 1);
+            const amount = (inv.grand_total || 0) * fx;
+            const paidAmount = (inv.amount_paid || 0) * fx;
+            const outstandingAmount = (inv.remaining_balance || 0) * fx;
+
             if (!grouped[periodKey]) {
               grouped[periodKey] = { period: periodKey, revenue: 0, invoices: 0, paid: 0, outstanding: 0 };
             }
-            
+
             grouped[periodKey].revenue += amount;
             grouped[periodKey].invoices += 1;
-            
-            if (inv.status === "paid") {
-              grouped[periodKey].paid += amount;
-            } else {
-              grouped[periodKey].outstanding += amount;
-            }
+            grouped[periodKey].paid += paidAmount;
+            grouped[periodKey].outstanding += outstandingAmount;
           }
           
           reportData = Object.values(grouped).map((g: any) => ({
@@ -108,13 +116,14 @@ export async function POST(request: NextRequest) {
             sales_invoices!inner (
               id,
               invoice_date,
-              status,
+              is_archived,
               currency,
               exchange_rate,
               user_id
             )
           `)
           .eq("sales_invoices.user_id", user.id)
+          .eq("sales_invoices.is_archived", false)
           .gte("sales_invoices.invoice_date", dateFrom)
           .lte("sales_invoices.invoice_date", dateTo);
 
@@ -161,13 +170,19 @@ export async function POST(request: NextRequest) {
         const { data: invoices } = await supabase
           .from("sales_invoices")
           .select(`
-            *,
-            business_customers!left (
-              customer_name,
-              company_name
-            )
+            id,
+            invoice_date,
+            customer_name,
+            customer_company_name,
+            grand_total,
+            amount_paid,
+            remaining_balance,
+            payment_status,
+            currency,
+            exchange_rate
           `)
           .eq("user_id", user.id)
+          .eq("is_archived", false)
           .gte("invoice_date", dateFrom)
           .lte("invoice_date", dateTo);
 
@@ -177,16 +192,13 @@ export async function POST(request: NextRequest) {
           const grouped: Record<string, any> = {};
           
           for (const inv of invoices) {
-            const customer = inv.business_customers as any;
-            const key = customer?.customer_name || "Unknown Customer";
-            const amount = inv.currency === currency 
-              ? inv.total_amount 
-              : inv.total_amount * (inv.exchange_rate || 1);
-            
+            const key = inv.customer_name || "Unknown Customer";
+            const fx = inv.currency === currency ? 1 : (inv.exchange_rate || 1);
+
             if (!grouped[key]) {
               grouped[key] = {
-                customer_name: customer?.customer_name || "Unknown",
-                company_name: customer?.company_name || "",
+                customer_name: inv.customer_name || "Unknown",
+                company_name: inv.customer_company_name || "",
                 invoices: 0,
                 revenue: 0,
                 paid: 0,
@@ -194,15 +206,11 @@ export async function POST(request: NextRequest) {
                 last_invoice: inv.invoice_date,
               };
             }
-            
+
             grouped[key].invoices += 1;
-            grouped[key].revenue += amount;
-            
-            if (inv.status === "paid") {
-              grouped[key].paid += amount;
-            } else {
-              grouped[key].outstanding += amount;
-            }
+            grouped[key].revenue += (inv.grand_total || 0) * fx;
+            grouped[key].paid += (inv.amount_paid || 0) * fx;
+            grouped[key].outstanding += (inv.remaining_balance || 0) * fx;
             
             if (new Date(inv.invoice_date) > new Date(grouped[key].last_invoice)) {
               grouped[key].last_invoice = inv.invoice_date;
@@ -231,6 +239,7 @@ export async function POST(request: NextRequest) {
             )
           `)
           .eq("sales_invoices.user_id", user.id)
+          .eq("status", "verified")
           .gte("payment_date", dateFrom)
           .lte("payment_date", dateTo);
 
@@ -245,7 +254,7 @@ export async function POST(request: NextRequest) {
               ? pay.amount 
               : pay.amount * (inv.exchange_rate || 1);
             
-            const method = pay.payment_method || "Unknown";
+            const method = getPaymentMethodLabel(pay.payment_method || "Unknown");
             
             if (!grouped[method]) {
               grouped[method] = {

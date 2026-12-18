@@ -10,6 +10,13 @@
 [[plugins]]
   package = "@netlify/plugin-nextjs"
 
+# Local plugin: scans the final packaged artifacts in onPostBuild (after the
+# Next.js plugin packaged functions/statics) and aborts the deploy BEFORE any
+# upload if the security scan fails. Activated via SCAN_BEFORE_UPLOAD=1
+# (set by deploy-staging.sh); no-ops in every other context.
+[[plugins]]
+  package = "./tools/scan-before-upload"
+
 [functions]
   directory = "netlify/functions"
  

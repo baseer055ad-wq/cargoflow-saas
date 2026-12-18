@@ -1,0 +1,3241 @@
+{
+  "runAt": "2026-12-18T15:56:27.024Z",
+  "postgres": "PostgreSQL 17.12 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit",
+  "pass": 531,
+  "fail": 0,
+  "total": 531,
+  "byGroup": {
+    "0. setup + helper verification": {
+      "pass": 5,
+      "fail": 0
+    },
+    "1. successful edit preserving fields + due_date clearing": {
+      "pass": 51,
+      "fail": 0
+    },
+    "2. failed edit after line replacement -> full rollback": {
+      "pass": 21,
+      "fail": 0
+    },
+    "3. simultaneous edits: stale revision rejected": {
+      "pass": 9,
+      "fail": 0
+    },
+    "4. concurrent editing + payment confirmation": {
+      "pass": 27,
+      "fail": 0
+    },
+    "5. first partial / second partial / full settlement + pending verification": {
+      "pass": 99,
+      "fail": 0
+    },
+    "6. receipts: no duplicate payments / one receipt per payment": {
+      "pass": 48,
+      "fail": 0
+    },
+    "7. direct INSERT/UPDATE/DELETE protections": {
+      "pass": 72,
+      "fail": 0
+    },
+    "8. unsubscribed / expired / cross-account / admin MFA": {
+      "pass": 52,
+      "fail": 0
+    },
+    "9. existing functionality + validation corrections + rounding": {
+      "pass": 63,
+      "fail": 0
+    },
+    "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation": {
+      "pass": 84,
+      "fail": 0
+    }
+  },
+  "results": [
+    {
+      "group": "0. setup + helper verification",
+      "name": "A has_active_subscription() true",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "0. setup + helper verification",
+      "name": "C (expired) has_active_subscription() false",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "0. setup + helper verification",
+      "name": "A (non-admin) is_verified_admin() false",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "0. setup + helper verification",
+      "name": "anon cannot execute edit RPC",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "0. setup + helper verification",
+      "name": "anon direct invoice INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "edit succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "notes updated",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_phone updated",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_name preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_company_name preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_address preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_email preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_reference preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "customer_id preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "purchase_order_ref preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "payment_terms preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "invoice_date preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "due_date preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "currency preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "exchange_rate preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "template_id preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "terms_conditions preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "is_draft preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "delivery_charges preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "additional_charges preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "previous_balance preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "subtotal computed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "total_discount computed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "total_tax computed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "grand_total computed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "remaining_balance computed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "amount_paid preserved 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "payment_status unpaid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "revision incremented",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "one line persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line product_id persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line product_name",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line description",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line sku",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line barcode",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line quantity",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line unit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line unit_price",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line discount_type",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line discount_percentage",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line discount_fixed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line line_discount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line tax_percentage",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line line_tax",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line line_total",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "line product_snapshot",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "edit with due_date=\"\" succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "due_date cleared to null",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "notes still preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "grand_total unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "1. successful edit preserving fields + due_date clearing",
+      "name": "revision 3",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "50% line + 100% invoice discount rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header notes unchanged after rejected discount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header discount_type unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header discount_value unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header subtotal unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header grand_total unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header remaining_balance unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header revision unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "original line count unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "original line IDs unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "original line names unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "post-DML trigger failure returns failure",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "post-DML failure surfaces RAISE",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header notes rolled back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header PO ref rolled back/preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header grand_total rolled back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header remaining rolled back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "header revision rolled back",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "line count rolled back to 2",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "line IDs rolled back to originals",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "2. failed edit after line replacement -> full rollback",
+      "name": "original line product names restored",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "first concurrent edit succeeds (uncommitted)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "second edit is blocked on the invoice row lock",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "second edit still pending before first commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "second edit rejected as stale_revision",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "final notes from first edit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "final grand_total from first edit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "final revision 2 (second edit did not apply)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "one line after concurrent edits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "3. simultaneous edits: stale revision rejected",
+      "name": "final line unit_price from first edit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "concurrent edit holds lock and succeeds uncommitted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "payment waits on invoice lock held by edit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "payment still pending before edit commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "payment succeeds after edit commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "cash payment auto-verified",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "cash payment amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "cash payment created receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edited revision kept",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "payment applied to edited grand_total",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "amount_paid 1200",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "remaining_balance 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "payment_status paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "notes from edit preserved",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edited line retained",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edited line price",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edited line qty",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "cash settlement succeeds uncommitted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edit waits on invoice lock held by payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edit still pending before payment commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "edit rejected after settlement commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice revision unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice notes not changed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice grand_total unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice amount_paid 500",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice status paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice kept original line count",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "4. concurrent editing + payment confirmation",
+      "name": "settled invoice kept original line price",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first partial payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first payment auto_confirmed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first payment status verified",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first payment number format",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt number format",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt remaining 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt links payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt customer name",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first receipt authorised signatory",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invoice amount_paid 400",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invoice remaining 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invoice status partial",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "exactly 1 verified payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "exactly 1 receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "customer outstanding synced to 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified payment cannot be deleted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "second partial payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "amount_paid 650 after second partial",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "remaining 350 after second partial",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "status partial after second partial",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "2 verified payments",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "2 receipts",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "customer outstanding synced to 350",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "final settlement payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "amount_paid 1000 after settlement",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "remaining 0 after settlement",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "status paid after settlement",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "3 verified payments after settlement",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "3 receipts after settlement",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "customer outstanding synced to 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "ledger invariant amount_paid = SUM(verified)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "payment on paid invoice rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "no extra payment inserted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "no extra receipt inserted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending bank payment recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment status pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment has no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment does not change amount_paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment does not change remaining",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "no receipt for pending payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment verification succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified pending payment amount_paid 200",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified pending payment remaining 300",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "status partial after verification",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verification receipt amount 200",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "double verification rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "second pending payment recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "final pending payment verified",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending workflow settled amount_paid 500",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending workflow settled remaining 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending workflow status paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "one receipt per verified payment (2)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending 100 recorded on 100 invoice",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "line/financial edit blocked while payment is still pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "currency edit blocked while payment is still pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "customer identity edit blocked while payment is still pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "direct currency UPDATE blocked while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "direct customer UPDATE blocked while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "direct amount UPDATE blocked while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "direct line write blocked while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "metadata edit allowed while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "archive flag allowed while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "metadata edit keeps revision while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "metadata edit keeps currency while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "metadata edit keeps amount while pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment verifies at its original amount after blocked edits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified payment after pending lock amount_paid 100",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified payment after pending lock remaining 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified payment after pending lock status paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "verified pending-payment row cannot be deleted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "two pending payments can be recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "first of two pending verifies",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "second over-balance pending is rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "inv5d amount_paid 80",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "inv5d remaining 20",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "second pending remains pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "second pending has no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "over-balance pending can be deleted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment for rejection test recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "pending payment can be rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment keeps admin_note",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment has no verifier",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejection leaves invoice amount_paid 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejection leaves invoice remaining 100",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejection leaves invoice unpaid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment has no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment cannot be verified via RPC",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment cannot be re-opened directly",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment cannot be deleted directly",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment cannot be deleted via RPC",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "rejected payment row remains",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: zero amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: negative amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: NaN amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: Infinity amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: unsupported method",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payment rejected: invalid date",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "5. first partial / second partial / full settlement + pending verification",
+      "name": "invalid payments inserted nothing",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "every verified payment has exactly one receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "no duplicate receipts per payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "create_invoice_receipt duplicate rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "duplicate attempt created no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "direct duplicate receipt INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "direct duplicate receipt created nothing",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "first idempotent payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "same idempotency key replays original payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "replay returns original receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "replay inserted no extra payment row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "replay created no extra receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "same key with different payload is an idempotency conflict",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "idempotency conflict inserted no row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "identical separate payment without key is allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "two legitimate payments recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "two legitimate receipts recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "invoice paid 200 after two legitimate payments",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "invoice remaining 100 after two legitimate payments",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "invoice partial after two legitimate payments",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "direct duplicate idempotency_key rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "direct duplicate idempotency key created nothing",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "pending payment for receipt test recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "receipt for pending payment rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "direct receipt INSERT for pending payment blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "pending payment has no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "pending payment cleanup delete succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "receipt created for legacy verified payment",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy receipt number format",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy receipt amount",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy receipt remaining",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy receipt notes",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy receipt date",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "legacy payment now has exactly one receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second receipt for legacy payment rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "first concurrent receipt succeeds uncommitted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second receipt creation waits on payment row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second receipt creation still pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second concurrent receipt returns receipt_exists",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "concurrent receipt creation produced exactly one receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "first concurrent numbering payment succeeds uncommitted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second concurrent payment waits on business numbering lock",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second concurrent payment still pending before first commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "second concurrent payment succeeds after first commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "concurrent payment numbers are distinct",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "concurrent receipt numbers are distinct",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "payment numbers unique",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "receipt numbers unique",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "6. receipts: no duplicate payments / one receipt per payment",
+      "name": "receipt exists regardless of any status column (existence = issued)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: direct line INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: direct line UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: direct line DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: direct invoice DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: direct financial UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: lowering amount_paid blocked by ledger",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: notes + archive UPDATE allowed (1 row)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: notes updated",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: archive flag set",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: revision unchanged for metadata update",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "settled: unarchive allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "overdue-by-date unpaid invoice: archive metadata update allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "overdue-by-date unpaid invoice: notes update allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "overdue-by-date invoice: cosmetic status may flip unpaid -> overdue",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "overdue-by-date invoice: cannot be marked partial with 0 paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "overdue-by-date invoice: cannot be marked paid while balance remains",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled: direct amount_paid without ledger blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled: direct remaining_balance tamper blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled: inconsistent payment_status blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled: notes-only direct UPDATE allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled: notes edit keeps revision",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "revision jump blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "INSERT with amount_paid != 0 blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "INSERT with revision != 1 blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "INSERT with inconsistent remaining blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "verified payment DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "verified payment amount UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "verified payment admin_note UPDATE allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct pending payment INSERT allowed after guards",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "identical parallel pending payment allowed without duplicate detection",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct duplicate idempotency_key rejected by unique index",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line INSERT blocked while payment pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line UPDATE blocked while payment pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line DELETE blocked while payment pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct pending -> verified without receipt/ledger fails at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "failed direct verification rolled back to pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "failed direct verification left invoice amount_paid 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "failed direct verification left no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct verified payment INSERT without receipt/ledger fails at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "failed direct verified INSERT inserted no row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct pending payment DELETE allowed (parallel row)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct pending payment DELETE allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct payment INSERT against another tenant invoice blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt financial UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt notes UPDATE allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "permitted receipt edit was audited automatically",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "owner can request a receipt correction",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "correction request is persisted for audit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "correction request rejects unsupported financial field",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "correction request requires a reason",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "non-owner cannot request a correction",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt financial UPDATE still blocked after correction request",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt DELETE still blocked after correction request",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "receipt notes can be cleared (permitted edit)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "pending payment for direct receipt test recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct receipt INSERT for pending payment blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "fixture line starts at 150",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line INSERT with valid math but header mismatch rejected at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "rejected direct line INSERT persisted nothing",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line UPDATE with wrong line math rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "wrong-math line UPDATE rolled back line_total",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line UPDATE with valid math but header mismatch rejected at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "header-mismatch line UPDATE rolled back unit_price",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "direct line DELETE rejected at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "rejected direct line DELETE persisted line",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "transaction-consistent direct line write allowed (line total)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "transaction-consistent direct line write allowed (header total)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "moving a line to another invoice blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled invoice DELETE allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled invoice row gone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "7. direct INSERT/UPDATE/DELETE protections",
+      "name": "unsettled invoice lines cascaded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: has_active_subscription false",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: RPC edit blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct invoice INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct invoice UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct line INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct line UPDATE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct line DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct invoice DELETE blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: direct payment INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: RPC payment blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: RPC verification blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: RPC payment delete blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: RPC receipt creation blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: invoice unchanged after blocked RPC edit",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: pending payment remains",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "expired C: verified payment remains",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "unsubscribed D: RPC edit blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "unsubscribed D: direct invoice INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "pending-subscription F: RPC edit returns subscription_pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "A pending payment for cross-account fixture",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B cannot SELECT A invoice (RLS)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B cannot SELECT A payment (RLS)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B RPC edit of A invoice returns not_found",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B RPC payment on A invoice returns not_found",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B RPC verify of A payment returns not_found",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B RPC delete of A pending payment returns not_found",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B RPC receipt for A payment returns not_found",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B direct UPDATE of A invoice affects 0 rows",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B direct DELETE of A invoice affects 0 rows",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B direct line INSERT for A invoice blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B direct payment INSERT against A invoice blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "A invoice unchanged after B attempts",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "A invoice grand unchanged after B attempts",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "A pending payment still pending after B attempts",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B edit rejected A customer_id",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B edit rejected A product_id",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B invoice revision unchanged after rejected ownership refs",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "B can still edit own invoice",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal1: is_verified_admin false",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal1: no active subscription",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal1: RPC edit blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal1: direct invoice INSERT blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: is_verified_admin true",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: RPC edit allowed without subscription",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: edit applied grand 120",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: cash payment allowed without subscription",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: payment applied amount_paid 20",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "admin E aal2: direct invoice INSERT allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "service_role: RPC edit allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "service_role: edit persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "service_role: RPC edit still respects pending-payment lock",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "8. unsubscribed / expired / cross-account / admin MFA",
+      "name": "A can delete own pending payment after cross-account tests",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: invoice inserted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: invoice number",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: payment_status unpaid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: grand 250",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: remaining 250",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: 2 lines inserted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "existing create flow: invoice counter incremented",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "get_next_payment_number callable + format",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "get_next_receipt_number callable + format",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "payment_receipts has NO status column",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "verified payment receipt exists (existence == issued)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "receipt rows expose no status field",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "owner can retrieve receipts for invoice",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "other tenant cannot retrieve receipts (RLS)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "archive invoice (DB path) allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "unarchive invoice (DB path) allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding edit succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: subtotal 129.99",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: total_discount 30.50",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: total_tax 11.59",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: grand_total 120.43",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: remaining 120.43",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: revision 2",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: 2 lines persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 1 amount/discount 12.50",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 1 tax 7.22",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 1 total 94.72",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 2 amount derived discount 5.00",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 2 tax 4.37",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "round line 2 total 29.36",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: sum(persisted line_total) = 124.08",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "rounding: grand_total = lines_total - invoice_discount + charges",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "excessive fixed invoice discount rejected (not capped)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "NaN invoice discount rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "Infinity delivery charge rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "unsupported currency rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "empty currency rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "line fixed discount > amount rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "line percentage > 100 rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "line tax > 100 rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "zero quantity rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "negative price rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "NaN quantity rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "Infinity unit_price rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "negative fixed line discount rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "missing product_name rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "empty lines rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "validation failures left revision unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "validation failures left notes unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "validation failures left grand_total unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "validation failures left line IDs unchanged",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "no partial line replacement happened",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "lowercase supported currency accepted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "100% fixed invoice discount accepted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "100% fixed discount: grand_total 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "100% fixed discount: remaining 0",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "100% fixed discount: status paid",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "pending payment for delete test recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "invoice delete with only pending payment allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "deleted invoice gone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "deleted invoice lines gone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "deleted invoice pending payment gone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "9. existing functionality + validation corrections + rounding",
+      "name": "deleted invoice produced no receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: first 3,000 cash payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: first payment balance before 10,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: first payment balance after 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: second 2,000 cash payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: second payment balance before 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: second payment balance after 5,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: invoice amount_paid 5,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: invoice remaining 5,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: first 3,000 bank payment recorded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: first bank payment verified",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: verified first payment balance before 10,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: verified first payment balance after 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: second bank payment verified",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: verified second payment balance before 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: verified second payment balance after 5,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: persisted first before 10,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: persisted first after 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: persisted second before 7,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "history: persisted second after 5,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: first session payment succeeds uncommitted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: second independent session waits on invoice lock",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: second session still pending before first commits",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: replay returns success",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: replay returns original payment id",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: exactly one payment row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: exactly one receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: invoice paid once",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency concurrency: invoice remaining once",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "identical payment without a key is accepted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "identical payment created a distinct row",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "identical payments now total two rows",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "identical payments both applied: paid 200",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency key is scoped to the original request (conflict on other invoice)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency conflict inserted nothing",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "idempotency key longer than 200 chars rejected",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: invoice creation sets old customer 1,000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: amount edit succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: amount edit syncs old customer 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: customer reassignment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: reassignment clears old customer",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: reassignment sets new customer 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: archive removes invoice from new customer",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: unarchive restores new customer 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: payment succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: payment reduces new customer to 400",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: second invoice sets old customer 300",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: second invoice reassigned",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: reassignment clears old customer again",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: new customer sums 400 + 200 = 600",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: unsettled invoice delete allowed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: delete drops second invoice from customer",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: pending payment verifies",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "outstanding: verification reduces customer to 300",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: decimal invoice inserted at revision 1",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: header subtotal 129.99",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: header total_discount 30.50",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: header total_tax 11.59",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: header grand_total 120.43",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: two lines persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: wrong header totals + valid line rejected at COMMIT",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: rejected direct create persisted no line",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "creation: rejected direct create rolled back atomically (no header)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipt correction fixture has a receipt",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipts: amount UPDATE remains blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipts: DELETE remains blocked",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipts: audited correction request succeeds",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipts: repeated correction request is still allowed (pending review)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "receipts: correction requests are persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: creation succeeded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: invoice returned",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: lines_count returned",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: invoice has correct subtotal (2*150 + 1*200 = 500)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: invoice has correct line_discounts (25)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: invoice has correct line_taxes (17.5)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: grand_total matches",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: remaining_balance = grand_total (no previous, no paid)",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: payment_status overdue for remaining > 0 and due_date in past",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: validation failure returns success=false",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: validation failure has code",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "atomic RPC: validation failure leaves no orphan header",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "service_role atomic RPC: creation succeeded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "service_role atomic RPC: line persisted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "preflight: zero-total paid invoices exist in test DB",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "group": "10. v3 regressions: pending lock, balance history, idempotency, outstanding, creation",
+      "name": "preflight: zero-total paid invoices NOT flagged by detail query #7",
+      "ok": true,
+      "detail": null
+    }
+  ]
+}
