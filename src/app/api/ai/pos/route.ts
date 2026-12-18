@@ -1,0 +1,174 @@
+import { NextResponse } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "@/lib/auth";
+import { gateAiAgent } from "@/lib/ai/flags";
+import { checkDailyLimit, recordUsage, usageLimitResponse } from "@/lib/ai/usage";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+/**
+ * POST /api/ai/pos
+ * POS agent actions — all delegated to existing validated RPCs.
+ *
+ * Body: { action: "lookup" | "create_invoice" | "record_payment" | "create_receipt" | "apply_inventory" | "adjust_stock" | "inventory_balance", ...args }
+ * Returns: RPC result (success + data / error + code)
+ */
+export async function POST(request: Request) {
+  const context = await getAuthContext();
+  if (!context.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const userId = context.user.id;
+
+  const gate = await gateAiAgent(userId, "pos");
+  if (!gate.allowed) {
+    return NextResponse.json({ ok: false, error: gate.code, message: gate.message }, { status: gate.status });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const action = body.action as string;
+  if (!action) {
+    return NextResponse.json({ error: "Action required" }, { status: 400 });
+  }
+
+  const supabase = await createClient();
+
+  // Record usage for this tool call
+  await recordUsage({ userId, agent: "pos", kind: "tool_call" });
+
+  try {
+    switch (action) {
+      case "lookup": {
+        // Look up product by barcode, SKU, or name
+        const { query, limit = 10 } = body;
+        if (!query) return NextResponse.json({ error: "Query required" }, { status: 400 });
+
+        const { data, error } = await supabase
+          .from("business_products")
+          .select("id, product_name, sku, barcode, unit_price, currency, tax_percentage")
+          .eq("user_id", userId)
+          .or(`barcode.ilike.%${query}%,sku.ilike.%${query}%,product_name.ilike.%${query}%`)
+          .limit(limit);
+
+        if (error) throw error;
+        return NextResponse.json({ products: data ?? [] });
+      }
+
+      case "create_invoice": {
+        // Mirrors /api/business/invoices POST: calls create_invoice_with_lines RPC
+        const { invoice, lines, idempotency_key } = body;
+        if (!invoice || !lines) {
+          return NextResponse.json({ error: "invoice and lines required" }, { status: 400 });
+        }
+
+        const { data, error } = await supabase.rpc("create_invoice_with_lines", {
+          p_invoice: invoice,
+          p_lines: lines,
+          p_idempotency_key: idempotency_key || null,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
+      }
+
+      case "record_payment": {
+        // Calls record_invoice_payment RPC (idempotency key required for safety)
+        const { invoice_id, payment, idempotency_key } = body;
+        if (!invoice_id || !payment) {
+          return NextResponse.json({ error: "invoice_id and payment required" }, { status: 400 });
+        }
+        if (!idempotency_key) {
+          return NextResponse.json(
+            { error: "Idempotency-Key required for payment recording" },
+            { status: 400 },
+          );
+        }
+
+        const { data, error } = await supabase.rpc("record_invoice_payment", {
+          p_invoice_id: invoice_id,
+          p_payload: payment,
+          p_idempotency_key: idempotency_key,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
+      }
+
+      case "create_receipt": {
+        // Calls create_invoice_receipt RPC
+        const { payment_id, receipt_number, receipt_date, notes } = body;
+        if (!payment_id) {
+          return NextResponse.json({ error: "payment_id required" }, { status: 400 });
+        }
+
+        const { data, error } = await supabase.rpc("create_invoice_receipt", {
+          p_payment_id: payment_id,
+          p_receipt_number: receipt_number || null,
+          p_receipt_date: receipt_date || new Date().toISOString().slice(0, 10),
+          p_notes: notes || null,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
+      }
+
+      case "apply_inventory": {
+        // Calls apply_invoice_inventory_movements RPC
+        const { invoice_id } = body;
+        if (!invoice_id) {
+          return NextResponse.json({ error: "invoice_id required" }, { status: 400 });
+        }
+
+        const { data, error } = await supabase.rpc("apply_invoice_inventory_movements", {
+          p_invoice_id: invoice_id,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
+      }
+
+      case "adjust_stock": {
+        // Calls adjust_inventory_stock RPC (idempotency key required)
+        const { product_id, delta, notes, idempotency_key } = body;
+        if (!product_id || !delta) {
+          return NextResponse.json({ error: "product_id and delta required" }, { status: 400 });
+        }
+
+        const { data, error } = await supabase.rpc("adjust_inventory_stock", {
+          p_product_id: product_id,
+          p_delta: delta,
+          p_notes: notes || null,
+          p_idempotency_key: idempotency_key || null,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
+      }
+
+      case "inventory_balance": {
+        // Calls inventory_balance RPC (read-only)
+        const { product_id } = body;
+        if (!product_id) {
+          return NextResponse.json({ error: "product_id required" }, { status: 400 });
+        }
+
+        const { data, error } = await supabase.rpc("inventory_balance", {
+          p_product_id: product_id,
+        });
+
+        if (error) throw error;
+        return NextResponse.json({ balance: data });
+      }
+
+      default:
+        return NextResponse.json({ error: `Unknown POS action: ${action}` }, { status: 400 });
+    }
+  } catch (e: unknown) {
+    console.error(`[POS action ${action}] error:`, e);
+    const msg = e instanceof Error ? e.message : "Internal error";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}
