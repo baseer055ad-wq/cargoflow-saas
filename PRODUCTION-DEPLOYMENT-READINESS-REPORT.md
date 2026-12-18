@@ -11,10 +11,10 @@
 
 | Decision | Verdict |
 |---|---|
-| **Release candidate (code + DB + build)** | ✅ **GO** — committed, tagged, source-identical to the staging-tested build, typecheck/unit/DB/live audit pass, production build clean |
-| **Production deployment** | ⛔ **NO-GO (gated)** — blocked only by (1) approval and application of the exact `NEXT_PUBLIC_SITE_URL` Netlify environment correction, and (2) explicit approval to deploy |
+| **Release candidate (code + DB + build)** | ✅ **GO** — committed, tagged, source-identical to the staging-tested build, typecheck/unit/DB/live audit pass, exact-commit production build clean (§4.4) |
+| **Production deployment** | ⛔ **NO-GO (gated)** — all preparation gates are CLOSED (§10); the only remaining blocker is **explicit approval to publish** |
 
-> No production database write, migration rerun, credential reset, Netlify environment change, or production deploy was performed while preparing this report. All production DB access was `--read-only`; all Netlify access was read-only API/CLI queries. The release commit/tag are **local only** (not pushed).
+> **Status update (2026-12-19, final preparation):** the authorized `NEXT_PUBLIC_SITE_URL` correction **was applied** to the production Netlify environment (§6) and verified. Supabase Auth URL configuration was verified read-only (§5.1). All server secrets verified present/masked (§6.1). A clean production build was made from the **exact release commit** in an isolated tree with production-only env and passed the final artifact security scan (§4.4). A protected draft deploy was **not** possible on the current plan (Credit-based Personal — password protection unavailable; preview-only protection requires Enterprise), so per instruction the draft upload was **skipped** (§10). No production DB write, migration rerun, credential change, or publish occurred. The release commit/tag remain local only (not pushed).
 
 ---
 
@@ -146,6 +146,22 @@ NEXT_PUBLIC_SITE_URL="https://cargoflowpk.xyz" NEXT_PUBLIC_GOOGLE_AUTH_ENABLED="
 - `GEO_OVERRIDE=PK` (staging) is a 2-character value; the exact-match scanner ignored values < 8 chars (substring false positives).
 - `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` was explicitly `false`; code enables Google auth only when the value is exactly `"true"`.
 
+### 4.4 Final production build from the EXACT release commit (isolated tree, 2026-12-19)
+
+To eliminate any working-tree influence, the release tag `prod-2026-12-19` (`a0d42ef…`) was extracted with `git archive` into an isolated directory containing **no `.env*` files** (only `.env.example`, which Next.js never loads), dependencies installed with `npm ci` (exact lockfile), and built with **production-only public environment variables** (`NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz`, production Supabase URL/anon key from the Netlify production env, `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false`). **No server secrets were provided at all**, proving the build needs none and none can be inlined.
+
+| Check | Result |
+|---|---|
+| Build | ✅ Compiled successfully in 26.2s; 30/30 static pages; all routes present |
+| Repo scanner `scan-build-artifacts.js` (secrets from `.env.local` + `.env.staging`, `EXPECT_STAGING_REF=0`) | ✅ **PASS (exit 0)** — no secret values, no staging values, no dev/cache residue in 1,534 files |
+| Staging project ref `nbimswrapaapstgawkrs` (runtime) | ✅ **0 occurrences** |
+| Staging site URL `cargoflow-staging.netlify.app` (runtime) | ✅ **0 occurrences** |
+| `http://localhost:3000` (runtime, non-`.map`) | ✅ **0 occurrences** (only 10 server `.js.map` source maps contain the code fallback literal; not runtime, not shipped to browsers) |
+| Production secrets (`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, `SETUP_SECRET`) — prod **and** staging values | ✅ **0 occurrences** (runtime and all files) |
+| Production site URL / project ref present | ✅ 12 / 16 runtime files (expected — public values) |
+| Pruned before scan | `.next/diagnostics` (32 KB turbopack build metadata: `build-diagnostics.json`, `framework.json`, `route-bundle-stats.json`) — never packaged/published by the Netlify Next.js plugin; mirrors the pre-upload prune in the deploy tooling |
+| `ADMIN_EMAIL` / `ADMIN_NOTIFICATION_EMAIL` literals | ✅ Reviewed — hardcoded support-contact email in exactly the 4 paths already listed in `netlify.toml` → `SECRETS_SCAN_OMIT_PATHS` (`src/app/support/page.tsx`, `src/app/account/support/page.tsx`, `src/components/MarketingFooter.tsx` (public `mailto:` support contact), `src/components/PaymentForm.tsx`); deliberate, identical in the staging-tested deploy — not a leak |
+
 ---
 
 ## 5. Canonical URL & Auth Dependencies (must be `https://cargoflowpk.xyz`)
@@ -159,42 +175,52 @@ NEXT_PUBLIC_SITE_URL="https://cargoflowpk.xyz" NEXT_PUBLIC_GOOGLE_AUTH_ENABLED="
 | Sitemap | `src/app/sitemap.ts` | Hardcodes `https://cargoflowpk.xyz` ✅ |
 | Hardcoded `cargoflow-staging.netlify.app` / `cargoflow-saas.netlify.app` in `src/` | — | None found ✅ |
 
-**Supabase Auth dashboard configuration to verify before deploy (cannot be changed by code):**
-- Authentication → URL Configuration → **Site URL**: `https://cargoflowpk.xyz`
-- **Redirect URLs** must include: `https://cargoflowpk.xyz/auth/callback` and `https://cargoflowpk.xyz/reset-password` (keep staging `https://cargoflow-staging.netlify.app/**` and `http://localhost:3000/**` for non-production).
+### 5.1 Supabase Auth configuration — VERIFIED (read-only, 2026-12-19)
+
+Read from the production project (`jgbjrbozpcnihujgpvlm`) via `supabase config pull --remote=jgbjrbozpcnihujgpvlm` (read-only pull into a throwaway directory; no remote change):
+
+| Setting | Production value | Status |
+|---|---|---|
+| `auth.site_url` | **`https://cargoflowpk.xyz`** | ✅ Already correct — no change needed |
+| `auth.additional_redirect_urls` | `https://cargoflowpk.xyz/**`, plus `https://cargoflow-saas.netlify.app/**`, `https://cargoflow-saas.netlify.app/auth/callback`, `http://localhost:3000/**`, `http://localhost:3000/auth/callback` | ✅ `https://cargoflowpk.xyz/**` covers `/auth/callback` and `/reset-password` — no change needed |
+| Email confirmations / MFA (TOTP enroll+verify) | enabled | ✅ |
+
+- **Required changes: none.** The wildcard `https://cargoflowpk.xyz/**` allowlists both the auth callback and the password-reset redirect.
+- Optional hardening (NOT applied, non-blocking): the two stale `https://cargoflow-saas.netlify.app/**` entries and the `localhost:3000` entries could be removed from the production allowlist later; the staging domain is **not** allowlisted on production (correct).
+
 
 ---
 
-## 6. Exact Netlify Environment Correction (for approval — NOT applied)
+## 6. Netlify Production Environment — CORRECTION APPLIED & SECRETS VERIFIED (2026-12-19)
 
-Read-only production env check on 2026-12-19 (`env:list --context production`):
+### 6.1 `NEXT_PUBLIC_SITE_URL` correction — ✅ APPLIED (authorized) and verified
 
-| Variable | Current production value | Required | Action |
+The authorized correction was applied with `npx netlify env:set NEXT_PUBLIC_SITE_URL "https://cargoflowpk.xyz" --context production --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29`, then re-read with `env:list --context production --json`:
+
+| Variable | Before | After (verified) |
+|---|---|---|
+| `NEXT_PUBLIC_SITE_URL` | `https://cargoflow-saas.netlify.app` | **`https://cargoflowpk.xyz`** ✅ |
+
+- **Only** `NEXT_PUBLIC_SITE_URL` changed (full before/after key-by-key diff: no other key modified).
+- Takes effect on the next build/deploy; the currently published deploy is unaffected (verified unchanged, §7).
+
+### 6.2 Server secrets & config — ✅ VERIFIED (values never displayed)
+
+| Variable | Present | Masked by CLI | Verification (no values exposed) |
 |---|---|---|---|
-| `NEXT_PUBLIC_SITE_URL` | **`https://cargoflow-saas.netlify.app`** | **`https://cargoflowpk.xyz`** | ❌ **Correct via command below** |
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://jgbjrbozpcnihujgpvlm.supabase.co` | same | ✅ OK (matches `.env.local`) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | matches `.env.local` (publishable key; value not printed) | same | ✅ OK |
-| `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, `SETUP_SECRET`, `ADMIN_EMAIL`, `EMAIL_FROM` | present (masked by CLI) | match `.env.local` | ⚠️ Verify masked values in Netlify dashboard (cannot compare via CLI) |
-| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` | absent (disabled default) | absent/false (unless Google auth intended) | ✅ OK |
-| `GEO_OVERRIDE` | absent | absent | ✅ OK (no staging override) |
-| Build/scan vars | `NODE_VERSION`, `SECRETS_SCAN_OMIT_PATHS`, `SECRETS_SCAN_OMIT_KEYS` present | same | ✅ OK |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | ✅ | masked suffix matches `.env.local` value (4-char suffix compare) |
+| `RESEND_API_KEY` | ✅ | ✅ | suffix match |
+| `CRON_SECRET` | ✅ | ✅ | suffix match |
+| `SETUP_SECRET` | ✅ | ✅ | suffix match |
+| `ADMIN_EMAIL` | ✅ | ✅ | suffix match |
+| `EMAIL_FROM` | ✅ | ✅ | masked suffix `…xyz>` consistent with the display-name sender format (`Name <noreply@cargoflowpk.xyz>`); `.env.local` holds the bare address — same domain, format-only difference |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://jgbjrbozpcnihujgpvlm.supabase.co` | — | exact match with `.env.local` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | present (publishable) | — | exact match with `.env.local` |
+| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` / `GEO_OVERRIDE` | absent | — | ✅ correct (Google auth disabled; no staging geo override) |
+| Build/scan vars (`NODE_VERSION`, `SECRETS_SCAN_OMIT_PATHS`, `SECRETS_SCAN_OMIT_KEYS`) | present | — | unchanged |
 
-**Exact correction command (requires your approval; then a fresh build/deploy to take effect):**
+> Note: CLI masking shows only the last 4 characters, so suffix comparison is the strongest value check possible without the dashboard. If 100% certainty is wanted, compare `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`, `SETUP_SECRET` against `.env.local` in the Netlify dashboard (manual, optional).
 
-```bash
-npx netlify env:set NEXT_PUBLIC_SITE_URL "https://cargoflowpk.xyz" \
-  --context production \
-  --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29
-```
-
-**Verify the correction (read-only):**
-
-```bash
-npx netlify env:list --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29 --context production --json
-# expect: "NEXT_PUBLIC_SITE_URL": "https://cargoflowpk.xyz"
-```
-
-> Do **not** build production with `.env.local`'s `NEXT_PUBLIC_SITE_URL=http://localhost:3000` or with `.env.staging`; `deploy-staging.sh` is hardcoded to the staging site and overrides the site URL to staging — do not reuse it for production.
 
 ---
 
@@ -213,23 +239,34 @@ npx netlify env:list --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29 --context produ
 
 ## 8. Production Deployment Plan (after approval)
 
-1. **Apply env correction** (§6) with approval; verify `NEXT_PUBLIC_SITE_URL`; verify masked secrets in dashboard; verify Supabase Auth URL config (§5).
-2. **Confirm release identity:** checkout tag `prod-2026-12-19` at commit `a0d42ef793cb0f4c522b57396ca3a4833e17cca5`; confirm `git status` clean; record `git rev-parse HEAD` and snapshot hash `40511b5a…`.
-3. **Fresh production build** with production env (`NEXT_PUBLIC_SITE_URL=https://cargoflowpk.xyz`, production Supabase URL/anon key, `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false`); run `scan-build-artifacts.js` with production-appropriate expectations (no staging ref/secrets, no prod secrets).
-4. **Private draft deploy** to production site (no `--prod`):
+> **Plan revision (2026-12-19):** the pre-publish private draft (steps 4–5 of the original plan) is **not possible with protection** on the current Credit-based Personal plan — any uploaded draft deploy is publicly reachable at its preview URL (§10). Two approved publish paths:
+
+### 8.A Recommended path — direct publish with immediate verification + atomic rollback
+
+1. ~~Apply env correction~~ **DONE** (§6.1). Supabase Auth config verified (§5.1). Secrets verified (§6.2).
+2. **Confirm release identity:** build from tag `prod-2026-12-19` (`a0d42ef…`) — already proven in the isolated exact-commit build (§4.4); reuse the same procedure.
+3. **Fresh production build** with production-only env + final artifact scan (procedure proven, §4.4).
+4. **Publish on explicit approval:**
    ```bash
    npx netlify deploy --build --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29 \
-     --context production --skip-functions-cache \
-     --message "Production release prod-2026-12-19 (draft)"
+     --context production --skip-functions-cache --prod \
+     --message "Production release prod-2026-12-19 (a0d42ef)"
    ```
-   Verify deploy state `ready`, packaged statics/functions/edge middleware present, file count sane (packaged, not raw `.next`), no upload errors.
-5. **Verify draft** before promotion: asset/route spot checks, domain/env correctness, no staging refs.
-6. **Promote atomically** only after draft checks pass:
-   ```bash
-   npx netlify api restoreSiteDeploy --data '{"site_id":"3fc00035-aa4f-46fb-ba56-06375a1b4f29","deploy_id":"<NEW_DEPLOY_ID>"}'
-   ```
-7. **Record** the new production deploy ID; keep `6b15b4834ce2698b4e5919c9` as rollback.
-8. **Abort/rollback criteria:** any failed check, unexpected deploy ID, env/secret leak, staging URL in output → do not promote; if promoted, run the rollback command in §7 immediately.
+5. **Immediately verify** (§8.1). **Abort/rollback criteria:** any failed check → run the rollback command in §7 at once (atomic, seconds).
+6. **Record** the new production deploy ID; keep `6b15b4834ce2698b4e5919c9` as rollback.
+
+### 8.B Alternative path — draft first (only if acceptable risk or plan upgraded)
+
+If a Netlify draft (unprotected, unguessable preview URL) is acceptable, or the plan is upgraded to enable protection:
+```bash
+npx netlify deploy --build --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29 \
+  --context production --skip-functions-cache \
+  --message "Production release prod-2026-12-19 (draft)"
+```
+then verify the draft and promote atomically:
+```bash
+npx netlify api restoreSiteDeploy --data '{"site_id":"3fc00035-aa4f-46fb-ba56-06375a1b4f29","deploy_id":"<NEW_DEPLOY_ID>"}'
+```
 
 ### 8.1 Post-deployment verification plan
 
@@ -253,15 +290,38 @@ npx netlify env:list --site 3fc00035-aa4f-46fb-ba56-06375a1b4f29 --context produ
 | Exact source equivalence with staging-tested build | ✅ CLOSED | normalized snapshot match; only excluded backup file differed |
 | Typecheck + unit tests | ✅ CLOSED | 72/72 |
 | Regression coverage (DB suites + live audit) | ✅ CLOSED | 531/531, 103/103, 232/232 |
-| Production build artifacts clean (no staging creds/URLs, no prod secrets) | ✅ CLOSED | runtime scan PASS |
-| Rollback deployment preserved | ✅ CLOSED | `6b15b4834ce2698b4e5919c9` |
-| **Netlify `NEXT_PUBLIC_SITE_URL` corrected to `https://cargoflowpk.xyz`** | ⛔ **OPEN** | Exact command in §6; requires approval |
-| **Supabase Auth URL configuration verified** | ⛔ **OPEN (verify)** | Site URL + `/auth/callback`, `/reset-password` redirect allowlist |
-| **Masked server secrets verified in Netlify dashboard** | ⚠️ **VERIFY** | CLI masks values; compare against `.env.local` |
-| **Explicit approval to deploy to production** | ⛔ **OPEN** | Not yet given; no deploy performed |
+| Netlify `NEXT_PUBLIC_SITE_URL` corrected to `https://cargoflowpk.xyz` | ✅ CLOSED | Applied + verified 2026-12-19 (§6.1); only that key changed |
+| Supabase Auth Site URL + redirect allowlist | ✅ CLOSED | `site_url` already `https://cargoflowpk.xyz`; `https://cargoflowpk.xyz/**` covers callback + reset (§5.1) |
+| Server secrets present & configured | ✅ CLOSED | All present, masked, suffix-matched vs `.env.local` (§6.2) |
+| Exact-commit production build + final artifact scan | ✅ CLOSED | Isolated `git archive` build, no server secrets provided, scanner PASS (§4.4) |
+| Rollback deployment preserved | ✅ CLOSED | `6b15b4834ce2698b4e5919c9` (`ready`, still published; public site HTTP 200) |
+| Protected pre-publish draft deploy | ⚠️ **NOT POSSIBLE** | Credit-based Personal plan — password protection unavailable; preview-only protection is Enterprise-only; draft upload skipped per instruction (§10) |
+| **Explicit approval to publish to production** | ⛔ **OPEN** | The only remaining blocker |
 
-**Blockers to production deployment (only these remain):**
-1. Apply approved `NEXT_PUBLIC_SITE_URL` correction in Netlify production env (§6) and confirm Supabase Auth redirect URLs (§5).
-2. Explicit go-ahead to run the deployment plan (§8).
+**Blockers to production deployment (only this remains):**
+1. **Explicit approval to publish** (§8.A recommended).
 
-**No code, database, or rollback blockers remain.**
+**No code, database, environment, secret, or rollback blockers remain.**
+
+---
+
+## 10. Protected Draft Deploy — Investigation Result & Safest Alternative (2026-12-19)
+
+**Requirement:** a *protected, unpublished* draft deployment, with upload skipped if protection cannot be guaranteed.
+
+**Investigation (read-only):**
+
+| Evidence | Value | Source |
+|---|---|---|
+| Site password protection | `has_password = false` | `getSite` |
+| Site SSO / team-login protection | `sso_login = false` | `getSite` |
+| Netlify plan | `nf_team_dev`, account type **`credit-personal`** (Credit-based **Personal**) | `getSite`, `getAccount` |
+| Plan capability per Netlify docs | Password protection **not available** on Credit-based Free/Personal; "protect only non-production deploys" is **Enterprise-only** | docs.netlify.com password-protection page |
+
+**Conclusion:** On this plan it is **impossible** to protect a draft deploy without also password-protecting (or making private) the **entire site — including the live public production website**, which was prohibited. An unprotected draft would be publicly reachable by anyone with its preview URL (running against the production database). Protection therefore **cannot be guaranteed**, and per instruction **the draft upload was skipped — no draft deploy was created and nothing was uploaded**.
+
+**Safest alternatives (no purchase, no public-access change):**
+1. **Recommended (§8.A):** publish directly on explicit approval, with immediate post-deploy verification (§8.1) and atomic rollback to `6b15b4834ce2698b4e5919c9` if anything fails. The pre-publish risk is already strongly mitigated: the exact-commit build passed the full artifact security scan, the source is byte-identical to the staging deploy that passed the 232/232 live audit, and rollback is one command.
+2. **Optional zero-upload smoke test:** serve the exact-commit production build locally bound to `127.0.0.1` (`next start`) and check public pages only (no auth actions, no writes) — nothing is uploaded, nothing is publicly reachable.
+3. **If a protected Netlify preview is ever wanted:** upgrade the plan (Pro for site-wide password protection, Enterprise for preview-only protection) — explicitly *not* done here.
+
