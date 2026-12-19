@@ -227,3 +227,31 @@ Fully idempotent (drop-if-exists policies, create-if-not-exists tables).
 ### Next
 - src/lib/ai core (flags, usage, provider abstraction with deterministic fallback, OCR,
   extraction, tool allowlist, orchestrator) + API routes + UI; then test matrix.
+
+## Phase 2 — 2026-12-19 (later): AI application layer, routes, UI (commits dea6898, 5b73fe1)
+- `src/lib/ai/` complete: flags.ts (per-workspace flags, default OFF), usage.ts
+  (daily unit + token limits), provider.ts (optional OpenAI-compatible LLM; null
+  → deterministic mode), orchestrator.ts (deterministic keyword router +
+  injection screening), tools.ts (allowlist + PROHIBITED_OPERATIONS),
+  ocr.ts (tesseract.js / pdf-parse v2 / exceljs / csv — fully local),
+  extract.ts (deterministic field extraction; HS codes only from source text —
+  never fabricated; missing/conflicting fields flagged).
+- API routes (all: auth → agent gate → daily limits → allowlisted action):
+  /api/ai/chat (unified router + optional LLM polish), /api/ai/upload
+  (private ai-uploads bucket + ai_uploads + ai_document_drafts),
+  /api/ai/pos (lookup / create_invoice / record_payment (idempotency REQUIRED)
+  / create_receipt / apply_inventory / adjust_stock / inventory_balance —
+  user-scoped client so RPCs run with auth.uid() context),
+  /api/ai/audit (daily_report / list / get via generate_daily_audit_report,
+  party_ledger via get_party_ledger; audit-logged).
+- UI: /account/ai assistant hub (chat, Documents drag-drop + extraction preview
+  with confidence/issues, POS checkout, Audit report + party ledger);
+  DashboardShell nav entry. Feature-flag gated; disabled by default.
+- vitest: server-only stub alias; 35 new unit tests (extractor incl.
+  no-fabrication + mandatory-field + conflict cases, router determinism,
+  injection screening, tool allowlist hard boundary, prohibited ops).
+  Full suite 107/107 green. tsc clean. next build clean.
+- Remaining: draft→document approval flow wiring into workspace tools, audit
+  PDF/Excel export endpoints, feature-flag admin enablement path, DB rehearsal
+  tests for AI tables, security test matrix (cross-account, malicious uploads),
+  staging migration + deploy, pass/fail report + user guide.
