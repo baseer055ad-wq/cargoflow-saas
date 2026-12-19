@@ -188,6 +188,15 @@ function ScrollIcon() {
   );
 }
 
+function SparklesIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z" />
+      <path d="M5 3v4M19 17v4M3 5h4M17 19h4" />
+    </svg>
+  );
+}
+
 function SettingsIcon() {
   return (
     <svg {...iconProps}>
@@ -212,6 +221,7 @@ const NAV_ICONS: Record<string, React.ComponentType> = {
   payments: CardListIcon,
   workspace: BriefcaseIcon,
   support: HelpCircleIcon,
+  ai: SparklesIcon,
   invoice: FileTextIcon,
   receipts: ReceiptIcon,
   customers: UsersIcon,
@@ -294,6 +304,9 @@ export function DashboardShell({
           </Link>
           <Link className={active("/workspace") ? "active" : ""} href="/workspace" onClick={() => setOpen(false)}>
             <span className="nav-ico"><NavIcon name="workspace" /></span> CargoFlow workspace
+          </Link>
+          <Link className={active("/account/ai") ? "active" : ""} href="/account/ai" onClick={() => setOpen(false)}>
+            <span className="nav-ico"><NavIcon name="ai" /></span> AI Assistant
           </Link>
           <Link className={active("/account/support") ? "active" : ""} href="/account/support" onClick={() => setOpen(false)}>
             <span className="nav-ico"><NavIcon name="support" /></span> Support
