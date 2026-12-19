@@ -215,8 +215,19 @@ function ShieldIcon() {
   );
 }
 
+function ShoppingCartIcon() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="8" cy="21" r="1" />
+      <circle cx="19" cy="21" r="1" />
+      <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+    </svg>
+  );
+}
+
 const NAV_ICONS: Record<string, React.ComponentType> = {
   overview: HomeIcon,
+  pos: ShoppingCartIcon,
   plan: CreditCardIcon,
   payments: CardListIcon,
   workspace: BriefcaseIcon,
@@ -304,6 +315,9 @@ export function DashboardShell({
           </Link>
           <Link className={active("/workspace") ? "active" : ""} href="/workspace" onClick={() => setOpen(false)}>
             <span className="nav-ico"><NavIcon name="workspace" /></span> CargoFlow workspace
+          </Link>
+          <Link className={active("/account/pos") ? "active" : ""} href="/account/pos" onClick={() => setOpen(false)}>
+            <span className="nav-ico"><NavIcon name="pos" /></span> POS
           </Link>
           <Link className={active("/account/ai") ? "active" : ""} href="/account/ai" onClick={() => setOpen(false)}>
             <span className="nav-ico"><NavIcon name="ai" /></span> AI Assistant

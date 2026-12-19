@@ -136,13 +136,15 @@ export async function POST(request: Request) {
   // 6) Deterministic extraction
   const result = extractFromText(combinedText, docType);
 
-  // 7) Create draft
+  // 7) Create draft. Drafts with mandatory-field errors stay in `draft`
+  // until resolved; complete extractions go straight to `awaiting_review`.
+  const hasErrors = result.issues.some((i) => i.severity === "error");
   const { data: draft } = await supabase
     .from("ai_document_drafts")
     .insert({
       user_id: userId,
       tool: docType,
-      status: "draft",
+      status: hasErrors ? "draft" : "awaiting_review",
       source_upload_ids: uploadResults.map((r) => r.id),
       extracted: result.extracted,
       mapping: result.mapping,
@@ -156,6 +158,7 @@ export async function POST(request: Request) {
     draft: {
       id: draft!.id,
       tool: docType,
+      status: draft!.status,
       extracted: result.extracted,
       mapping: result.mapping,
       confidence: result.confidence,
@@ -164,6 +167,63 @@ export async function POST(request: Request) {
       sourceFiles: uploadResults.map((r) => ({ id: r.id, fileName: r.fileName })),
     },
   });
+}
+
+/** PATCH /api/ai/upload — persist approval of a draft after invoice creation. */
+export async function PATCH(request: Request) {
+  const context = await getAuthContext();
+  if (!context.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const userId = context.user.id;
+
+  const gate = await gateAiAgent(userId, "document");
+  if (!gate.allowed) {
+    return NextResponse.json({ ok: false, error: gate.code, message: gate.message }, { status: gate.status });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const draftId = typeof body.draftId === "string" ? body.draftId : "";
+  const invoiceId = typeof body.invoiceId === "string" ? body.invoiceId : "";
+  if (!draftId || !invoiceId) {
+    return NextResponse.json({ error: "draftId and invoiceId are required" }, { status: 400 });
+  }
+
+  const supabase = await createClient();
+  const { data: draft } = await supabase
+    .from("ai_document_drafts")
+    .select("id, user_id, tool")
+    .eq("id", draftId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!draft) {
+    return NextResponse.json({ error: "Draft not found" }, { status: 404 });
+  }
+
+  const { data: updated, error } = await supabase
+    .from("ai_document_drafts")
+    .update({
+      status: "approved",
+      approved_at: new Date().toISOString(),
+      converted_entity: "sales_invoice",
+      converted_id: invoiceId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", draftId)
+    .eq("user_id", userId)
+    .select()
+    .single();
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, draft: updated });
+}
+
+function averageConfidence(confidence: unknown): number {
+  if (!confidence || typeof confidence !== "object") return 0;
+  const values = Object.values(confidence as Record<string, unknown>)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
 }
 
 /** GET /api/ai/upload — list recent drafts for this user */
@@ -181,5 +241,9 @@ export async function GET() {
     .order("created_at", { ascending: false })
     .limit(50);
 
-  return NextResponse.json({ drafts: data ?? [] });
+  const drafts = (data ?? []).map((d) => ({
+    ...d,
+    overallConfidence: averageConfidence((d as { confidence?: unknown }).confidence),
+  }));
+  return NextResponse.json({ drafts });
 }

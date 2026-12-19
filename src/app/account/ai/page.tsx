@@ -341,7 +341,7 @@ function DocumentsTab() {
         </div>
       </div>
 
-      {draft && <DraftPreview draft={draft} />}
+      {draft && <DraftPreview draft={draft} onApproved={loadDrafts} />}
 
       <div className="dash-card">
         <div className="card-header"><strong>Recent drafts</strong></div>
@@ -371,13 +371,17 @@ function DocumentsTab() {
   );
 }
 
-function DraftPreview({ draft }: { draft: Draft }) {
+function DraftPreview({ draft, onApproved }: { draft: Draft; onApproved?: () => void }) {
   const fields = Object.entries(draft.extracted ?? {});
   const errors = (draft.issues ?? []).filter((i) => i.severity === "error");
   const warnings = (draft.issues ?? []).filter((i) => i.severity !== "error");
   const [approving, setApproving] = useState(false);
   const [approveMsg, setApproveMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-  const isInvoiceDraft = draft.tool === "commercial_invoice" || draft.tool === "proforma_invoice";
+  const isInvoiceDraft =
+    draft.tool === "commercial" ||
+    draft.tool === "proforma" ||
+    draft.tool === "commercial_invoice" ||
+    draft.tool === "proforma_invoice";
 
   // Approve-and-create uses the EXISTING validated /api/business/invoices route
   // (same validation, same RPC, same invoice_line_math) — the AI layer adds no
@@ -402,16 +406,35 @@ function DraftPreview({ draft }: { draft: Draft }) {
             : new Date().toISOString().slice(0, 10),
           currency: x.currency || undefined,
           lines: lines.map((l) => ({
-            product_name: l.description ?? "Extracted item",
-            quantity: Number(l.qty ?? 1) || 1,
-            unit: l.unit ?? "PCS",
-            unit_price: Number(l.unitPrice ?? 0),
+            product_name: String(l.description ?? "Extracted item").slice(0, 200),
+            quantity: Math.max(0.0001, Number(String(l.qty ?? "1").replace(/,/g, "")) || 1),
+            unit: String(l.unit ?? "PCS").slice(0, 20),
+            unit_price: Number(String(l.unitPrice ?? "0").replace(/,/g, "")) || 0,
+            tax_percentage: 0,
           })),
         }),
       });
       const json = await res.json();
-      if (res.ok) {
-        setApproveMsg({ kind: "ok", text: `Invoice created from draft (validated by the normal invoice pipeline).` });
+      if (res.ok && json.data?.id) {
+        // Persist approval on the draft so the audit trail links draft → invoice.
+        const patch = await fetch("/api/ai/upload", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ draftId: draft.id, invoiceId: json.data.id }),
+        });
+        const patchJson = await patch.json().catch(() => ({}));
+        if (!patch.ok || patchJson.error) {
+          setApproveMsg({
+            kind: "err",
+            text: `Invoice ${json.data.invoice_number ?? json.data.id} was created, but saving draft approval failed: ${String(patchJson.error ?? "unknown error")}`,
+          });
+        } else {
+          onApproved?.();
+          setApproveMsg({
+            kind: "ok",
+            text: `Draft approved. Invoice ${json.data.invoice_number ?? json.data.id} created and persisted.`,
+          });
+        }
       } else {
         setApproveMsg({ kind: "err", text: String(json.error ?? "Invoice creation failed") });
       }

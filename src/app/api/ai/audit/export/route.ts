@@ -25,7 +25,7 @@ interface ReportPayload {
   sales?: { invoice_count?: number; total?: number };
   payments?: { verified_count?: number; verified_total?: number; pending_count?: number; pending_total?: number };
   receipts?: { count?: number };
-  top_customers?: Array<{ customer_name?: string; invoices?: number; total?: number }>;
+  top_customers?: Array<{ customer_name?: string; invoices?: number; invoiced?: number; total?: number }>;
   discrepancies?: Array<Record<string, unknown>>;
 }
 
@@ -106,7 +106,7 @@ export async function GET(request: Request) {
       sheet.addRow(["Top customers"]).font = { bold: true };
       sheet.addRow(["Customer", "Invoices", "Total"]);
       for (const c of payload.top_customers ?? []) {
-        sheet.addRow([c.customer_name ?? "", c.invoices ?? 0, Number(c.total ?? 0)]);
+        sheet.addRow([c.customer_name ?? "", c.invoices ?? 0, Number(c.invoiced ?? c.total ?? 0)]);
       }
     }
     if ((payload.discrepancies ?? []).length) {
@@ -159,7 +159,7 @@ export async function GET(request: Request) {
     page.drawText("Top customers", { x: 50, y, size: 12, font: bold, color: teal });
     y -= 18;
     for (const c of top.slice(0, 8)) {
-      page.drawText(`${c.customer_name ?? "—"} — ${c.invoices ?? 0} invoice(s), ${(Number(c.total ?? 0)).toFixed(2)}`, {
+      page.drawText(`${c.customer_name ?? "—"} — ${c.invoices ?? 0} invoice(s), ${(Number(c.invoiced ?? c.total ?? 0)).toFixed(2)}`, {
         x: 58, y, size: 10, font: regular, color: ink,
       });
       y -= 16;

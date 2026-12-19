@@ -58,16 +58,36 @@ export async function POST(request: Request) {
       }
 
       case "create_invoice": {
-        // Mirrors /api/business/invoices POST: calls create_invoice_with_lines RPC
-        const { invoice, lines, idempotency_key } = body;
+        // Mirrors /api/business/invoices POST: calls create_invoice_with_lines
+        // RPC (p_invoice, p_lines) — the RPC has no idempotency-key argument.
+        const { invoice, lines } = body;
         if (!invoice || !lines) {
           return NextResponse.json({ error: "invoice and lines required" }, { status: 400 });
         }
 
+        // The POS UI sends a minimal invoice header; resolve the caller's
+        // business settings here (same as /api/business/invoices does).
+        const { data: settings, error: settingsErr } = await supabase
+          .from("business_settings")
+          .select("id, default_currency")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (settingsErr) throw settingsErr;
+        if (!settings) {
+          return NextResponse.json({ error: "Business settings not configured" }, { status: 400 });
+        }
+
+        const invoicePayload = {
+          business_settings_id: settings.id,
+          invoice_date: new Date().toISOString().slice(0, 10),
+          template_id: "standard",
+          ...invoice,
+          currency: invoice.currency || settings.default_currency || "PKR",
+        };
+
         const { data, error } = await supabase.rpc("create_invoice_with_lines", {
-          p_invoice: invoice,
+          p_invoice: invoicePayload,
           p_lines: lines,
-          p_idempotency_key: idempotency_key || null,
         });
 
         if (error) throw error;
@@ -75,7 +95,8 @@ export async function POST(request: Request) {
       }
 
       case "record_payment": {
-        // Calls record_invoice_payment RPC (idempotency key required for safety)
+        // Calls record_invoice_payment(p_invoice_id, p_payload) RPC. The
+        // idempotency key travels INSIDE p_payload (see migration 0010).
         const { invoice_id, payment, idempotency_key } = body;
         if (!invoice_id || !payment) {
           return NextResponse.json({ error: "invoice_id and payment required" }, { status: 400 });
@@ -89,8 +110,7 @@ export async function POST(request: Request) {
 
         const { data, error } = await supabase.rpc("record_invoice_payment", {
           p_invoice_id: invoice_id,
-          p_payload: payment,
-          p_idempotency_key: idempotency_key,
+          p_payload: { ...payment, idempotency_key },
         });
 
         if (error) throw error;
@@ -98,17 +118,16 @@ export async function POST(request: Request) {
       }
 
       case "create_receipt": {
-        // Calls create_invoice_receipt RPC
-        const { payment_id, receipt_number, receipt_date, notes } = body;
+        // Calls create_invoice_receipt(p_payment_id, p_notes, p_receipt_date).
+        const { payment_id, receipt_date, notes } = body;
         if (!payment_id) {
           return NextResponse.json({ error: "payment_id required" }, { status: 400 });
         }
 
         const { data, error } = await supabase.rpc("create_invoice_receipt", {
           p_payment_id: payment_id,
-          p_receipt_number: receipt_number || null,
-          p_receipt_date: receipt_date || new Date().toISOString().slice(0, 10),
           p_notes: notes || null,
+          p_receipt_date: receipt_date || new Date().toISOString().slice(0, 10),
         });
 
         if (error) throw error;

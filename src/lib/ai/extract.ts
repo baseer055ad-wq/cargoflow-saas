@@ -149,11 +149,27 @@ const MANDATORY: Record<WorkspaceDocType, string[]> = {
 
 /** Heuristic field patterns (regex + context). */
 const PATTERNS: Array<{ key: keyof ExtractedFields; regex: RegExp; group?: number }> = [
-  { key: "documentNumber", regex: /\b(CI|PI|PL|BL|GD|DO|SI|CO)[-\s]?\d{3,}\b/i, group: 0 },
+  // Allow dashes, slashes, spaces between digit groups (e.g., CI-2026-001, PI-2026/001)
+  // Also handle OCR errors: C0 (zero) instead of CO
+  { key: "documentNumber", regex: /\b(CI|PI|PL|BL|GD|DO|SI|BK|BKG|CO|C0)[-\s]?\d{3,}(?:[-\/\s]\d{3,})*\b/i, group: 0 },
+  // Label-based document number (e.g. "Booking No: SHP-2026-000567")
+  { key: "documentNumber", regex: /\b(?:DOCUMENT|INVOICE|BOOKING|PROFORMA|PACKING\s+LIST|BILL\s+OF\s+LADING|B\/L|DELIVERY\s+ORDER|CERTIFICATE)\s*(?:NO\.?|NUMBER|REF(?:ERENCE)?)\s*[:,\-|]\s*([A-Z0-9][A-Z0-9\-\/]{3,})\b/i, group: 1 },
   { key: "date", regex: /\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{4}[\-\/]\d{1,2}[\-\/]\d{1,2})\b/, group: 0 },
   { key: "currency", regex: /\b(USD|PKR|EUR|GBP|AED|SAR|CNY|JPY|CAD|AUD|SGD|TRY|CHF|INR)\b/i, group: 0 },
   { key: "vessel", regex: /\b(m\/v|mv|m\.v\.)[ \t]+([A-Z][A-Za-z0-9\-]*(?:[ \t]+[A-Z][A-Za-z0-9\-]*){0,2})/i, group: 2 },
-  { key: "blNo", regex: /\b(B\/L|BL|BILL\s*OF\s*LADING)[\s:]*(?:NO\.?\s*)?([A-Z0-9\-]{4,})\b/i, group: 2 },
+  // Label-based vessel ("Vessel: MV Ocean Star", "Vessel Name: Ocean Star")
+  { key: "vessel", regex: /\bVESSEL(?:\s*NAME)?\s*[:,\-|]\s*(?:(?:m\/v|mv|m\.v\.)\s+)?([A-Za-z][A-Za-z0-9\-]*(?:[ \t]+[A-Za-z][A-Za-z0-9\-]*){0,3})(?=\r?\n|$)/i, group: 1 },
+  // Voyage / port fields (needed for BL, booking)
+  { key: "voyage", regex: /\bVOYAGE(?:\s*(?:NO\.?|NUMBER))?\s*[:,\-|]\s*([A-Z0-9][A-Z0-9\-\/]{1,20})/i, group: 1 },
+  { key: "pol", regex: /\b(?:PORT\s+OF\s+LOADING|PLACE\s+OF\s+(?:LOADING|RECEIPT)|POL)\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "pod", regex: /\b(?:PORT\s+OF\s+DISCHARGE|PLACE\s+OF\s+DELIVERY|POD)\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "shippingLine", regex: /\bSHIPPING\s+LINE\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "etd", regex: /\bETD\s*[:,\-|]\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i, group: 1 },
+  { key: "eta", regex: /\bETA\s*[:,\-|]\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i, group: 1 },
+  // Goods declaration reference (Form E / Form I) and Delivery Order number
+  { key: "gdRef", regex: /\b(?:GD|GOODS\s+DECLARATION)\s*(?:REF(?:ERENCE)?|NO\.?|NUMBER)?\s*[:,\-|]\s*([A-Z0-9][A-Z0-9\-\/]{2,})\b/i, group: 1 },
+  { key: "doNumber", regex: /\b(?:D\/O|DO|DELIVERY\s+ORDER)\s*(?:NO\.?|NUMBER|REF(?:ERENCE)?)?\s*[:,\-|]\s*([A-Z0-9][A-Z0-9\-\/]{2,})\b/i, group: 1 },
+  { key: "blNo", regex: /\b(?:B\/L|BL|BILL\s+OF\s+LADING)\s*(?:NO\.?|NUMBER)?\s*[:,\-|]\s*([A-Z0-9][A-Z0-9\-\/]{3,})\b/i, group: 1 },
   { key: "container", regex: /\b([A-Z]{4}\d{7})\b/, group: 1 },
   { key: "incoterm", regex: /\b(FOB|CFR|CIF|EXW|FCA|CPT|CIP|DAP|DPU|DDP)\b/i, group: 1 },
   { key: "containerType", regex: /\b(20GP|40GP|40HC|20RF|40RF|LCL)\b/i, group: 1 },
@@ -161,6 +177,21 @@ const PATTERNS: Array<{ key: keyof ExtractedFields; regex: RegExp; group?: numbe
   { key: "originals", regex: /\b([1234]\s*(?:original|orig))\b/i, group: 1 },
   { key: "gdKind", regex: /\b(export|import)\s*(?:gd|goods\s*declaration|declaration)\b/i, group: 1 },
   { key: "originCriterion", regex: /\b([WPX])\s*[-\u2013]\s*(wholly|processed|mixed)/i, group: 1 },
+  // Certificate of Origin - certificate number (often same as documentNumber but can be separate)
+  // Must match "Certificate No:", "Cert No:", "Certificate Number:", etc. followed by alphanumeric code
+  // Not just standalone "CO" to avoid matching "Company"
+  { key: "certificateNo", regex: /\b(?:CERTIFICATE|CERT)\s+(?:NO|NUMBER)\s*[:,\-|]?\s*([A-Z0-9\-\/]{4,})\b/i, group: 1 },
+  // Additional labelled fields used across workspace documents
+  { key: "terminal", regex: /\bTERMINAL\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "validUntil", regex: /\bVALID\s+(?:UNTIL|TILL|TO)\s*[:,\-|]\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i, group: 1 },
+  { key: "collectorate", regex: /\b(?:COLLECTORATE|CUSTOMS\s+STATION)\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "countryOfExport", regex: /\bCOUNTRY\s+OF\s+EXPORT(?:ATION)?\s*[:,\-|]\s*([^\n\r]{2,50})/i, group: 1 },
+  { key: "countryOfDestination", regex: /\bCOUNTRY\s+OF\s+DESTINATION\s*[:,\-|]\s*([^\n\r]{2,50})/i, group: 1 },
+  { key: "placeOfIssue", regex: /\bPLACE\s+OF\s+ISSUE\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "ntn", regex: /\bNTN\s*[:,\-|]\s*([0-9A-Z\-]{5,20})/i, group: 1 },
+  { key: "strn", regex: /\bSTRN\s*[:,\-|]\s*([0-9A-Z\-]{5,20})/i, group: 1 },
+  { key: "paymentTerms", regex: /\bPAYMENT\s+TERMS?\s*[:,\-|]\s*([^\n\r]{2,60})/i, group: 1 },
+  { key: "assessable", regex: /\bASSESSABLE\s*(?:VALUE|AMOUNT)?\s*[:,\-|]\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\b/i, group: 1 },
 ];
 
 const HS_PATTERN = /\b(\d{2}\.?\d{2}\.?\d{2}\.?\d{2})\b/g; // loose HS code (global for matchAll)
@@ -198,35 +229,39 @@ export function extractFromText(text: string, docType: WorkspaceDocType): Extrac
   }
 
   // --- 2) Party extraction (shipper/consignee/notify) ---
-  const partyBlocks = text.match(
-    /(SHIPPER|CONSIGNEE|NOTIFY\s*PARTY|EXPORTER|IMPORTER|BUYER|SELLER|DECLARANT)[\s:]+([\s\S]{10,300}?)(?=\n\s*(?:SHIPPER|CONSIGNEE|NOTIFY|EXPORTER|IMPORTER|BUYER|SELLER|DECLARANT|VESSEL|VOYAGE|BL|CONTAINER|HS|QTY|UNIT\s*PRICE|$))/gi,
-  );
-  if (partyBlocks) {
-    // Words that are part of the column header, never a company name.
-    const HEADER_WORDS = /^(?:[\s/|]*(?:exporter|importer|buyer|seller|party|notify|details|address)?[\s/|]*)$/i;
-    for (const block of partyBlocks) {
-      const roleMatch = block.match(/^(SHIPPER|CONSIGNEE|NOTIFY\s*PARTY|EXPORTER|IMPORTER|BUYER|SELLER|DECLARANT)/i);
-      if (!roleMatch) continue;
-      const role = roleMatch[1].toUpperCase().replace(/\s+/g, "");
-      const content = block.slice(roleMatch[0].length).trim();
-      const contentLines = content
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean);
-      // Skip header-continuation fragments such as "/ EXPORTER" or "DETAILS".
-      const nameLine = contentLines.find((l) => l.length >= 3 && !HEADER_WORDS.test(l));
-      const key = role.includes("SHIPP") || role.includes("EXPORT") || role.includes("SELL")
-        ? "shipper"
-        : role.includes("CONSIGN") || role.includes("BUYER") || role.includes("IMPORT")
-        ? "consignee"
-        : role.includes("NOTIFY") || role.includes("DECLARANT")
-        ? "notify"
-        : null;
-      if (key && nameLine && !extracted[key]) {
-        extracted[key] = nameLine;
-        confidence[key] = 0.7;
-        mapping.push({ source: key, target: key, confidence: 0.7, note: "party block heuristic" });
-      }
+  // Find all role keywords and their positions, then extract content between them
+  const roleRegex = /\b(SHIPPER|CONSIGNEE|NOTIFY\s*PARTY|EXPORTER|IMPORTER|BUYER|SELLER|DECLARANT)\b/gi;
+  const roles: Array<{ role: string; index: number }> = [];
+  let roleMatch: RegExpExecArray | null;
+  while ((roleMatch = roleRegex.exec(text)) !== null) {
+    roles.push({ role: roleMatch[1].toUpperCase().replace(/\s+/g, ""), index: roleMatch.index });
+  }
+  // For each role, extract content until next role or end of text
+  const HEADER_WORDS = /^(?:[\s/|,;:]*(?:exporter|importer|buyer|seller|party|notify|details|address)?[\s/|,;:]*)$/i;
+  for (let i = 0; i < roles.length; i++) {
+    const { role, index } = roles[i];
+    const start = index + role.length;
+    const end = i + 1 < roles.length ? roles[i + 1].index : text.length;
+    // Find the separator after the role. Supports plain text (newline / colon),
+    // CSV (comma) and spreadsheet cell separators (pipe).
+    const afterRole = text.slice(start, start + 50);
+    const colonMatch = afterRole.match(/^[\s:,|;]+/);
+    const contentStart = start + (colonMatch?.[0].length ?? 0);
+    const content = text.slice(contentStart, end).trim();
+    const contentLines = content.split("\n").map((l) => l.trim()).filter(Boolean);
+    const rawNameLine = contentLines.find((l) => l.length >= 3 && !HEADER_WORDS.test(l));
+    const nameLine = rawNameLine?.replace(/^[\s"',|;]+|[\s"',|;]+$/g, "");
+    const key = role.includes("SHIPP") || role.includes("EXPORT") || role.includes("SELL")
+      ? "shipper"
+      : role.includes("CONSIGN") || role.includes("BUYER") || role.includes("IMPORT")
+      ? "consignee"
+      : role.includes("NOTIFY") || role.includes("DECLARANT")
+      ? "notify"
+      : null;
+    if (key && nameLine && !extracted[key]) {
+      extracted[key] = nameLine;
+      confidence[key] = 0.7;
+      mapping.push({ source: key, target: key, confidence: 0.7, note: "party block heuristic" });
     }
   }
 

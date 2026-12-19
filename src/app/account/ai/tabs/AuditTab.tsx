@@ -36,7 +36,7 @@ interface DailyReport {
   sales?: { invoice_count: number; total: number };
   payments?: { verified_count: number; verified_total: number; pending_count: number; pending_total: number };
   receipts?: { count: number };
-  top_customers?: Array<{ customer_name?: string; invoices?: number; total?: number }>;
+  top_customers?: Array<{ customer_name?: string; invoices?: number; invoiced?: number; paid?: number; total?: number }>;
   discrepancies?: Array<Record<string, unknown>>;
 }
 
@@ -114,7 +114,7 @@ export function AuditTab() {
             ? "Report for this date already existed — returned the stored (identical) report."
             : "Daily audit report generated from committed records.",
         });
-        loadReports();
+        await loadReports();
       }
     } finally {
       setBusy(false);
@@ -175,6 +175,25 @@ export function AuditTab() {
 
           {report && (
             <div style={{ marginTop: 16 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+                <strong>Report for {report.report_date}</strong>
+                <a
+                  data-testid="audit-export-pdf"
+                  className="btn btn-secondary btn-sm"
+                  href={`/api/ai/audit/export?date=${report.report_date}&format=pdf`}
+                  download
+                >
+                  Download PDF
+                </a>
+                <a
+                  data-testid="audit-export-xlsx"
+                  className="btn btn-secondary btn-sm"
+                  href={`/api/ai/audit/export?date=${report.report_date}&format=xlsx`}
+                  download
+                >
+                  Download Excel
+                </a>
+              </div>
               <div className="stat-grid">
                 <div className="stat-card">
                   <div className="stat-label">Invoices</div>
@@ -216,7 +235,7 @@ export function AuditTab() {
                     <thead><tr><th>Top customer</th><th>Invoices</th><th>Total</th></tr></thead>
                     <tbody>
                       {(report.top_customers ?? []).map((c, i) => (
-                        <tr key={i}><td>{c.customer_name ?? "—"}</td><td>{c.invoices ?? 0}</td><td>{money(c.total)}</td></tr>
+                        <tr key={i}><td>{c.customer_name ?? "—"}</td><td>{c.invoices ?? 0}</td><td>{money(c.invoiced ?? c.total)}</td></tr>
                       ))}
                     </tbody>
                   </table>

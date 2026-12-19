@@ -5,6 +5,17 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/workspace": ["./src/workspace-app/**/*"],
     "/workspace/assets/[...path]": ["./src/workspace-app/**/*"],
+    // Document Agent: pdfjs worker + tesseract.js worker scripts/core are loaded
+    // from disk at runtime by absolute path, so they must be traced into the
+    // serverless function bundle (Netlify).
+    "/api/ai/upload": [
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/tesseract.js/src/worker-script/node/**/*",
+      "./node_modules/tesseract.js/src/worker/node/**/*",
+      "./node_modules/tesseract.js/src/constants/**/*",
+      "./node_modules/tesseract.js-core/**/*",
+      "./src/lib/ai/tessdata",
+    ],
   },
   async redirects() {
     return [

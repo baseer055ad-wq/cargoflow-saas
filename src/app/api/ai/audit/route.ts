@@ -53,6 +53,13 @@ export async function POST(request: Request) {
         });
         if (error) throw error;
         const result = data as { success: boolean; code?: string; report?: unknown };
+        // Fresh reports return the payload object; an already-stored report is
+        // returned as the full row `{ ..., payload: {...} }`. Normalise both to
+        // the payload so the UI always renders the same shape.
+        const normalised =
+          result?.report && typeof result.report === "object" && "payload" in result.report
+            ? { ...result, report: (result.report as { payload?: unknown }).payload ?? result.report }
+            : result;
 
         await recordUsage({ userId, agent: "audit", kind: "tool_call" });
         await logAudit({
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
           details: { date: reportDate, code: result?.code ?? null },
         });
 
-        return NextResponse.json(result);
+        return NextResponse.json(normalised);
       }
 
       case "list_reports": {

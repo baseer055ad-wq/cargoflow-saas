@@ -36,8 +36,35 @@ export function assertUploadAllowed(mime: string, sizeBytes: number): void {
 }
 
 async function ocrImage(buffer: Buffer): Promise<string> {
-  const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker("eng");
+  // Import createWorker directly from the Node.js entry point to avoid
+  // Turbopack applying the "browser" field from tesseract.js package.json
+  // which substitutes the node worker with the browser worker.
+  // The module exports a default function via module.exports = async ...
+  const createWorkerModule = await import("tesseract.js/src/createWorker.js");
+  const createWorker = createWorkerModule.default ?? createWorkerModule;
+  const { defaultOptions } = await import("tesseract.js/src/worker/node/defaultOptions.js");
+  const path = await import("path");
+
+  // Use absolute paths for the worker script and language data shipped with
+  // the app. Reading eng.traineddata from disk (instead of letting tesseract.js
+  // download it from a CDN) keeps OCR fully offline/deterministic, avoids
+  // per-cold-start network downloads in serverless, and keeps the "no file
+  // content leaves the server" guarantee.
+  //
+  // Keep the tessdata file in its own directory and point langPath at that
+  // directory (never at process.cwd() itself): Next's output-file tracer walks
+  // the whole directory passed to tesseract, and tracing the repo root bundled
+  // unrelated root files into the serverless function.
+  const workerScriptPath = path.resolve(process.cwd(), "node_modules/tesseract.js/src/worker-script/node/index.js");
+  const langPath = path.resolve(process.cwd(), "src/lib/ai/tessdata");
+
+  const worker = await createWorker("eng", 1, {
+    ...defaultOptions,
+    workerPath: workerScriptPath,
+    langPath,
+    gzip: false,
+    cacheMethod: "none",
+  });
   try {
     const { data } = await worker.recognize(buffer);
     return (data.text || "").trim();
@@ -48,6 +75,20 @@ async function ocrImage(buffer: Buffer): Promise<string> {
 
 async function pdfText(buffer: Buffer): Promise<ExtractedFile> {
   const { PDFParse } = await import("pdf-parse");
+  // Next.js bundles server routes into .next/server/chunks, so pdfjs-dist's
+  // default `new URL("./pdf.worker.mjs", import.meta.url)` resolves to a
+  // worker file that does not exist there ("Setting up fake worker failed").
+  // Point pdfjs at the real worker file shipped in node_modules instead.
+  try {
+    const path = await import("path");
+    const { pathToFileURL } = await import("url");
+    const workerPath = path.resolve(process.cwd(), "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs");
+    if (typeof PDFParse.setWorker === "function") {
+      PDFParse.setWorker(pathToFileURL(workerPath).href);
+    }
+  } catch {
+    // Fall back to pdfjs-dist's default worker resolution.
+  }
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
     const parsed = await parser.getText();
