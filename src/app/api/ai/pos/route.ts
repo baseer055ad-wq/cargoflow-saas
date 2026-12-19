@@ -59,7 +59,9 @@ export async function POST(request: Request) {
 
       case "create_invoice": {
         // Mirrors /api/business/invoices POST: calls create_invoice_with_lines
-        // RPC (p_invoice, p_lines) — the RPC has no idempotency-key argument.
+        // RPC (p_invoice, p_lines). The RPC supports database-level idempotency
+        // via p_invoice->>'idempotency_key' (migration 0017): a retry with the
+        // same key returns the original invoice (already_existed: true).
         const { invoice, lines } = body;
         if (!invoice || !lines) {
           return NextResponse.json({ error: "invoice and lines required" }, { status: 400 });
@@ -83,6 +85,10 @@ export async function POST(request: Request) {
           template_id: "standard",
           ...invoice,
           currency: invoice.currency || settings.default_currency || "PKR",
+          idempotency_key:
+            typeof invoice?.idempotency_key === "string" && invoice.idempotency_key.trim()
+              ? invoice.idempotency_key.trim().slice(0, 200)
+              : null,
         };
 
         const { data, error } = await supabase.rpc("create_invoice_with_lines", {

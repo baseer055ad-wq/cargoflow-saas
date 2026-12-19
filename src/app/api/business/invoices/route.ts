@@ -148,6 +148,13 @@ export async function POST(request: Request) {
     terms_conditions: body.terms_conditions || null,
     notes: body.notes || null,
     is_draft: body.is_draft ?? false,
+    // Database-level idempotency (migration 0017): a retry with the same
+    // client-generated key returns the original invoice (already_existed: true)
+    // instead of creating a duplicate.
+    idempotency_key:
+      typeof body.idempotency_key === "string" && body.idempotency_key.trim()
+        ? body.idempotency_key.trim().slice(0, 200)
+        : null,
   };
 
   // Build lines payload (client-provided raw values; server recomputes identically)
