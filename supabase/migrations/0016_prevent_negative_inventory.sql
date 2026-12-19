@@ -8,8 +8,10 @@
 --   1. apply_invoice_inventory_movements(): blocks a sale that would drive
 --      any product's ledger balance negative. Returns INSUFFICIENT_STOCK with
 --      per-line shortfall details instead of inserting the movements. The
---      whole check runs under a per-user/product advisory lock so concurrent
---      checkouts cannot race past the validation.
+--      whole check runs under a per-user/invoice advisory lock AND a per-product
+--      advisory lock acquired inside the line loop, so concurrent checkouts
+--      (even of different invoices for the same product) are serialized and
+--      only one succeeds in deducting the last available unit.
 --   2. Repairs the two existing negative staging balances (test sales made
 --      before any stock-in was recorded) with idempotent adjustment_in
 --      movements restoring the balance to exactly zero.
@@ -34,7 +36,9 @@ declare
   v_applied integer := 0;
   v_already integer := 0;
   v_shortfalls jsonb := '[]'::jsonb;
-  v_lock_key bigint;
+  v_invoice_lock bigint;
+  v_product_lock bigint;
+  v_line_number integer;
 begin
   perform public.require_business_write_access();
 
@@ -52,14 +56,18 @@ begin
 
   -- Advisory lock keyed on (user, invoice): serialises retries and concurrent
   -- checkouts of the same invoice so the balance check + insert is atomic.
-  v_lock_key := hashtext(v_actor::text || ':' || p_invoice_id::text);
-  perform pg_advisory_xact_lock(v_lock_key);
+  v_invoice_lock := hashtext(v_actor::text || ':' || p_invoice_id::text);
+  perform pg_advisory_xact_lock(v_invoice_lock);
+
+  v_line_number := 0;
 
   for v_line in
     select * from public.sales_invoice_lines
     where invoice_id = p_invoice_id
     order by line_number
   loop
+    v_line_number := v_line.line_number;
+
     if v_line.quantity = 0 or v_line.product_id is null then
       continue;
     end if;
@@ -76,7 +84,13 @@ begin
       continue;
     end if;
 
-    -- Read the current balance under the advisory lock.
+    -- Product-level advisory lock: serialises concurrent checkouts of the
+    -- same product across different invoices, preventing race conditions
+    -- where two checkouts both read the same balance and both deduct.
+    v_product_lock := hashtext(v_actor::text || '|' || v_line.product_id::text);
+    perform pg_advisory_xact_lock(v_product_lock);
+
+    -- Read the current balance under both locks (invoice + product).
     select coalesce(sum(quantity_delta), 0) into v_balance
       from public.inventory_movements
       where user_id = v_actor and product_id = v_line.product_id;
@@ -92,6 +106,8 @@ begin
         'requested', v_line.quantity,
         'shortfall', v_line.quantity - v_balance
       );
+      -- Release the product lock before continuing to next line
+      -- (PostgreSQL auto-releases xact-level locks, but explicit is clearer).
       continue;
     end if;
 
@@ -135,7 +151,7 @@ revoke all on function public.apply_invoice_inventory_movements(uuid) from publi
 grant execute on function public.apply_invoice_inventory_movements(uuid) to authenticated, service_role;
 
 comment on function public.apply_invoice_inventory_movements(uuid) is
-  'Applies stock-out movements for a finalized invoice. Blocks negative balances (INSUFFICIENT_STOCK). Advisory-locked and idempotent per invoice line.';
+  'Applies stock-out movements for a finalized invoice. Blocks negative balances (INSUFFICIENT_STOCK). Advisory-locked per invoice and per product line, idempotent per invoice line.';
 
 -- ---------------------------------------------------------------------------
 -- Repair existing negative staging balances (restore to exactly zero via
