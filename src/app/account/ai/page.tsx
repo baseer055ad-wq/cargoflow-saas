@@ -375,6 +375,53 @@ function DraftPreview({ draft }: { draft: Draft }) {
   const fields = Object.entries(draft.extracted ?? {});
   const errors = (draft.issues ?? []).filter((i) => i.severity === "error");
   const warnings = (draft.issues ?? []).filter((i) => i.severity !== "error");
+  const [approving, setApproving] = useState(false);
+  const [approveMsg, setApproveMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const isInvoiceDraft = draft.tool === "commercial_invoice" || draft.tool === "proforma_invoice";
+
+  // Approve-and-create uses the EXISTING validated /api/business/invoices route
+  // (same validation, same RPC, same invoice_line_math) — the AI layer adds no
+  // new write path. Fields with severity=error block approval.
+  async function approveAsInvoice() {
+    if (approving || errors.length > 0) return;
+    const x = draft.extracted as Record<string, string | Array<Record<string, string>>>;
+    const extractedLines = Array.isArray(x.lines) ? x.lines : [];
+    const lines: Array<Record<string, string>> = extractedLines.length
+      ? extractedLines
+      : [{ description: "Extracted item", qty: "1", unit: "PCS", unitPrice: "0" }];
+    setApproving(true);
+    setApproveMsg(null);
+    try {
+      const res = await fetch("/api/business/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_name: String(x.shipper ?? x.manualShipper ?? x.consignee ?? "Walk-in customer").slice(0, 120),
+          invoice_date: x.date && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))
+            ? x.date
+            : new Date().toISOString().slice(0, 10),
+          currency: x.currency || undefined,
+          lines: lines.map((l) => ({
+            product_name: l.description ?? "Extracted item",
+            quantity: Number(l.qty ?? 1) || 1,
+            unit: l.unit ?? "PCS",
+            unit_price: Number(l.unitPrice ?? 0),
+          })),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setApproveMsg({ kind: "ok", text: `Invoice created from draft (validated by the normal invoice pipeline).` });
+      } else {
+        setApproveMsg({ kind: "err", text: String(json.error ?? "Invoice creation failed") });
+      }
+    } catch {
+      setApproveMsg({ kind: "err", text: "Network error during approval" });
+    } finally {
+      setApproving(false);
+    }
+  }
+
   return (
     <div className="dash-card">
       <div className="card-header">
@@ -392,6 +439,24 @@ function DraftPreview({ draft }: { draft: Draft }) {
           <div className="alert">
             <strong>{warnings.length} item(s) to review:</strong>
             <ul>{warnings.map((i, k) => <li key={k}>{i.message}</li>)}</ul>
+          </div>
+        )}
+        {isInvoiceDraft && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+            <button
+              className="btn btn-primary"
+              onClick={approveAsInvoice}
+              disabled={approving || errors.length > 0}
+              title={errors.length > 0 ? "Resolve missing mandatory fields first" : undefined}
+            >
+              {approving ? "Creating…" : "Approve & create invoice"}
+            </button>
+            {errors.length > 0 && <small className="text-muted">Blocked: {errors.length} mandatory field(s) missing.</small>}
+          </div>
+        )}
+        {approveMsg && (
+          <div className={approveMsg.kind === "ok" ? "alert" : "alert alert-warning"} style={{ marginBottom: 12 }}>
+            {approveMsg.text}
           </div>
         )}
         <div className="table-responsive">
