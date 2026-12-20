@@ -301,7 +301,11 @@ function ProductsPageInner() {
 
       if (!settings) throw new Error("Business settings not configured");
 
-      const { opening_stock: openingStockRaw, ...productFields } = formData;
+      const { opening_stock: openingStockRaw, ...productFieldsRaw } = formData;
+      const productFields = {
+        ...productFieldsRaw,
+        product_id: productFieldsRaw.product_id.trim() || null,
+      };
       const openingStock = editingProduct ? 0 : Number(openingStockRaw);
 
       let result;

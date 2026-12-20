@@ -249,7 +249,12 @@ export async function POST(request: Request) {
     }
   } catch (e: unknown) {
     console.error(`[POS action ${action}] error:`, e);
-    const msg = e instanceof Error ? e.message : "Internal error";
+    const msg =
+      e instanceof Error
+        ? e.message
+        : typeof e === "object" && e !== null && "message" in e && typeof (e as { message?: unknown }).message === "string"
+          ? (e as { message: string }).message
+          : "Internal error";
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

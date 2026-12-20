@@ -269,7 +269,7 @@ declare
   v_idem_key text;
   v_pay_idem text;
   v_existing public.sales_invoices%rowtype;
-  v_invoice_row public.sales_invoices%rowtype;
+  v_invoice_row public.business_settings%rowtype;
   v_line_json jsonb;
   v_ln record;
   v_pid_txt text;
@@ -336,7 +336,12 @@ begin
   end if;
   v_settings_id := v_pid_txt::uuid;
 
-  select * into v_invoice_row from public.business_settings where id = v_settings_id;
+  -- Lock the workspace settings row first: serialises concurrent checkouts
+  -- (including double-clicks / same-key retries) in the same lock order as
+  -- create_invoice_with_lines and record_invoice_payment, so two requests with
+  -- the same idempotency key cannot both pass the replay check below before
+  -- the first one commits.
+  select * into v_invoice_row from public.business_settings where id = v_settings_id for update;
   if not found then
     return json_build_object('success', false, 'code', 'not_found', 'error', 'Business settings not found');
   end if;
@@ -345,6 +350,9 @@ begin
     return json_build_object('success', false, 'code', 'forbidden',
       'error', 'Business settings do not belong to the authenticated user');
   end if;
+
+  -- Serialise same-idempotency-key requests as well (belt and suspenders).
+  perform pg_advisory_xact_lock(hashtext(v_actor::text || '|pos_idem|' || v_idem_key));
 
   -- 4. Idempotent replay: same invoice key already completed -> return original.
   select * into v_existing from public.sales_invoices
