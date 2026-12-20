@@ -12,7 +12,7 @@ export const runtime = "nodejs";
  * POST /api/ai/pos
  * POS agent actions — all delegated to existing validated RPCs.
  *
- * Body: { action: "lookup" | "create_invoice" | "record_payment" | "create_receipt" | "apply_inventory" | "adjust_stock" | "inventory_balance", ...args }
+ * Body: { action: "lookup" | "checkout" | "create_invoice" | "record_payment" | "create_receipt" | "apply_inventory" | "adjust_stock" | "inventory_balance" | "inventory_balances", ...args }
  * Returns: RPC result (success + data / error + code)
  */
 export async function POST(request: Request) {
@@ -54,7 +54,63 @@ export async function POST(request: Request) {
           .limit(limit);
 
         if (error) throw error;
-        return NextResponse.json({ products: data ?? [] });
+
+        // Attach available stock (sum of inventory movements) per product so the
+        // POS can show "available / requested" before checkout.
+        const { data: balances } = await supabase.rpc("inventory_balances");
+        const balanceMap = (balances ?? {}) as Record<string, number | string>;
+        const products = (data ?? []).map((p) => ({
+          ...p,
+          available_stock: Number(balanceMap[p.id] ?? 0),
+        }));
+        return NextResponse.json({ products });
+      }
+
+      case "inventory_balances": {
+        const { data, error } = await supabase.rpc("inventory_balances");
+        if (error) throw error;
+        return NextResponse.json({ balances: data ?? {} });
+      }
+
+      case "checkout": {
+        // Single-transaction POS checkout: stock validation + invoice + lines
+        // + inventory deduction + payment (+ cash receipt) are all atomic
+        // inside the pos_checkout RPC. Any failure rolls everything back.
+        const { invoice, lines, payment } = body;
+        if (!invoice || !lines || !payment) {
+          return NextResponse.json({ error: "invoice, lines and payment required" }, { status: 400 });
+        }
+
+        const { data: settings, error: settingsErr } = await supabase
+          .from("business_settings")
+          .select("id, default_currency")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (settingsErr) throw settingsErr;
+        if (!settings) {
+          return NextResponse.json({ error: "Business settings not configured" }, { status: 400 });
+        }
+
+        const invoicePayload = {
+          business_settings_id: settings.id,
+          invoice_date: new Date().toISOString().slice(0, 10),
+          template_id: "standard",
+          ...invoice,
+          currency: invoice.currency || settings.default_currency || "PKR",
+          idempotency_key:
+            typeof invoice?.idempotency_key === "string" && invoice.idempotency_key.trim()
+              ? invoice.idempotency_key.trim().slice(0, 200)
+              : null,
+        };
+
+        const { data, error } = await supabase.rpc("pos_checkout", {
+          p_invoice: invoicePayload,
+          p_lines: lines,
+          p_payment: payment,
+        });
+
+        if (error) throw error;
+        return NextResponse.json(data);
       }
 
       case "create_invoice": {

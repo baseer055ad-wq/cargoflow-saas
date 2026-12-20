@@ -13,8 +13,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  *  4. The input is cleared and refocused after every scan so the next scan is
  *     never lost.
  *
- * Every financial write goes through /api/ai/pos → existing validated RPCs.
- * The UI performs NO authoritative arithmetic; totals come from the DB.
+ * Checkout is a SINGLE atomic request (`/api/ai/pos` action "checkout" →
+ * pos_checkout): stock validation, invoice + lines, stock deduction and
+ * payment (+ cash receipt) either all succeed together or nothing is saved.
+ * A failed checkout keeps the cart intact and shows only the failure.
  */
 
 interface Product {
@@ -25,6 +27,7 @@ interface Product {
   unit_price: number | string;
   currency: string;
   tax_percentage: number | string;
+  available_stock?: number | string;
 }
 
 interface CartLine {
@@ -42,6 +45,8 @@ interface Customer {
 interface SaleSummary {
   invoiceId: string;
   invoiceNumber: string;
+  subtotal: number;
+  tax: number;
   grandTotal: number;
   paymentStatus: string;
   amountPaid: number;
@@ -50,7 +55,15 @@ interface SaleSummary {
   receiptId: string | null;
   receiptNumber: string | null;
   inventoryApplied: number | null;
-  inventoryNote: string | null;
+  cashReceived: number | null;
+  changeDue: number | null;
+}
+
+interface Shortfall {
+  product_id?: string;
+  product_name?: string;
+  available?: number | string;
+  requested?: number | string;
 }
 
 const PAYMENT_METHODS = [
@@ -63,9 +76,34 @@ const PAYMENT_METHODS = [
   { id: "other", label: "Other" },
 ];
 
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
 function idemKey(prefix: string): string {
   const rnd = crypto.randomUUID().slice(0, 8);
   return `${prefix}-${Date.now()}-${rnd}`;
+}
+
+function availableOf(p: Product): number {
+  return Number(p.available_stock ?? 0);
+}
+
+/** Keep customer-facing error text free of internal implementation wording. */
+function friendlyError(raw: unknown, fallback: string): string {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) return fallback;
+  if (/\brpc\b|idempot|database|sql\b|function|constraint|plpgsql|uuid|stock movement/i.test(text)) {
+    return fallback;
+  }
+  return text;
+}
+
+function cartSignature(lines: CartLine[], customerId: string): string {
+  const parts = lines
+    .map((l) => `${l.product.id}:${l.quantity}:${l.product.unit_price}:${l.product.tax_percentage}`)
+    .sort();
+  return `${customerId}|${parts.join("|")}`;
 }
 
 export function PosTab() {
@@ -77,6 +115,7 @@ export function PosTab() {
   const [customerId, setCustomerId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [cashReceived, setCashReceived] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -87,6 +126,8 @@ export function PosTab() {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<string[]>([]);
   const processingRef = useRef(false);
+  const checkoutInFlightRef = useRef(false);
+  const attemptRef = useRef<{ signature: string; invoiceKey: string; paymentKey: string } | null>(null);
 
   const focusScanner = useCallback(() => {
     // rAF lets React commit state updates before restoring focus
@@ -215,15 +256,32 @@ export function PosTab() {
     }
   }
 
-  const cartTotal = useMemo(
-    () => cart.reduce((sum, l) => {
-      const unit = Number(l.product.unit_price ?? 0);
-      const tax = Number(l.product.tax_percentage ?? 0);
-      const line = unit * l.quantity * (1 + tax / 100);
-      return sum + Math.round(line * 100) / 100; // display-only estimate
-    }, 0),
-    [cart],
-  );
+  // Display totals, computed with the same per-line rounding used by the
+  // server when the invoice is created. The invoiced values are authoritative.
+  const cartTotals = useMemo(() => {
+    let subtotal = 0;
+    let tax = 0;
+    for (const l of cart) {
+      const qty = Number(l.quantity) || 0;
+      const price = Number(l.product.unit_price ?? 0);
+      const taxPct = Number(l.product.tax_percentage ?? 0);
+      const amount = round2(qty * price);
+      const lineTax = round2((amount * taxPct) / 100);
+      subtotal = round2(subtotal + amount);
+      tax = round2(tax + lineTax);
+    }
+    return { subtotal, tax, grandTotal: round2(subtotal + tax) };
+  }, [cart]);
+
+  const cashNum = cashReceived.trim() === "" ? null : Number(cashReceived);
+  const cashShort =
+    paymentMethod === "cash" && cashNum !== null && Number.isFinite(cashNum) && cashNum > 0 && cashNum < cartTotals.grandTotal
+      ? round2(cartTotals.grandTotal - cashNum)
+      : 0;
+  const changeDue =
+    paymentMethod === "cash" && cashNum !== null && Number.isFinite(cashNum) && cashNum >= cartTotals.grandTotal
+      ? round2(cashNum - cartTotals.grandTotal)
+      : 0;
 
   async function postPos(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const res = await fetch("/api/ai/pos", {
@@ -242,22 +300,74 @@ export function PosTab() {
   }
 
   async function checkout() {
-    if (!cart.length || busy) return;
+    // Synchronous guard: a double-click / rapid second tap cannot start a
+    // second checkout before React re-renders the busy state.
+    if (checkoutInFlightRef.current) return;
+    const snapshot = cartRef.current;
+    if (!snapshot.length) return;
+    checkoutInFlightRef.current = true;
     setBusy(true);
     setMessage(null);
     setLastSale(null);
-    const snapshot = cartRef.current.length ? cartRef.current : cart;
+
     try {
-      // 1) Create invoice via create_invoice_with_lines RPC.
-      const invoiceResult = await postPos({
-        action: "create_invoice",
-        idempotency_key: idemKey("pos-inv"),
+      // Reuse the same idempotency keys for retries of the same cart/customer
+      // (double-clicks and network retries replay the original sale).
+      const signature = cartSignature(snapshot, customerId);
+      if (!attemptRef.current || attemptRef.current.signature !== signature) {
+        attemptRef.current = { signature, invoiceKey: idemKey("pos-inv"), paymentKey: idemKey("pos-pay") };
+      }
+      const attempt = attemptRef.current;
+
+      const payment: Record<string, unknown> = {
+        payment_method: paymentMethod,
+        payment_date: new Date().toISOString().slice(0, 10),
+        idempotency_key: attempt.paymentKey,
+      };
+
+      if (paymentMethod === "cash") {
+        const rawCash = cashReceived.trim();
+        if (rawCash !== "") {
+          const tendered = Number(rawCash);
+          if (!Number.isFinite(tendered) || tendered <= 0) {
+            setMessage({ kind: "err", text: "Enter a valid cash amount received." });
+            return;
+          }
+          // Less cash than the total is recorded as a partial payment.
+          // Equal / more than the total (or blank) settles the full balance;
+          // change is calculated against the authoritative invoice total.
+          if (tendered < cartTotals.grandTotal) {
+            payment.amount = round2(tendered);
+          }
+        }
+        if (transactionRef.trim()) payment.transaction_reference = transactionRef.trim();
+      } else {
+        if (paymentAmount.trim() !== "") {
+          const amt = Number(paymentAmount);
+          if (!Number.isFinite(amt) || amt <= 0) {
+            setMessage({ kind: "err", text: "Enter a valid payment amount." });
+            return;
+          }
+          payment.amount = round2(amt);
+        }
+        if (!transactionRef.trim()) {
+          setMessage({ kind: "err", text: "Enter the transaction reference for card, bank or wallet payments." });
+          return;
+        }
+        payment.transaction_reference = transactionRef.trim();
+      }
+
+      // Single atomic checkout: stock validation + invoice + stock deduction
+      // + payment (+ cash receipt) succeed together or nothing is saved.
+      const res = await postPos({
+        action: "checkout",
         invoice: {
           customer_id: customerId || null,
           customer_name: customerId
             ? customers.find((c) => c.id === customerId)?.customer_name ?? "Walk-in customer"
             : "Walk-in customer",
           is_draft: false,
+          idempotency_key: attempt.invoiceKey,
         },
         lines: snapshot.map((l) => ({
           product_id: l.product.id,
@@ -269,124 +379,131 @@ export function PosTab() {
           unit_price: Number(l.product.unit_price ?? 0),
           tax_percentage: Number(l.product.tax_percentage ?? 0),
         })),
+        payment,
       });
-      if (invoiceResult.error || invoiceResult.success === false) {
-        setMessage({ kind: "err", text: String(invoiceResult.error ?? invoiceResult.code ?? "Invoice failed") });
-        return;
-      }
-      const invoice = invoiceResult.invoice as {
-        id?: string;
-        invoice_number?: string;
-        grand_total?: number | string;
-        total_amount?: number | string;
-      } | undefined;
-      if (!invoice?.id) {
-        setMessage({ kind: "err", text: "Invoice created but id missing in response." });
-        return;
-      }
-      const invoiceId = invoice.id;
-      const invoiceNumber = String(invoice.invoice_number ?? invoiceId.slice(0, 8));
-      // Authoritative total comes from the invoice row returned by the RPC.
-      const grandTotal = Number(invoice.grand_total ?? invoice.total_amount ?? 0);
 
-      // 2) Apply inventory movements (stock deduction) — idempotent.
-      const invResult = await postPos({ action: "apply_inventory", invoice_id: invoiceId });
-      const invOk = !(invResult.success === false || invResult.error);
-      const inventoryApplied = invOk ? Number(invResult.applied ?? 0) : null;
-      const inventoryNote = invOk ? null : String(invResult.error ?? invResult.code ?? "inventory update failed");
+      if (res.success === false || res.error) {
+        // Failure: never show a success summary; keep the cart untouched.
+        const shortfalls = Array.isArray(res.shortfalls) ? (res.shortfalls as Shortfall[]) : [];
+        if (shortfalls.length) {
+          // Refresh the cart's available-stock display with the authoritative
+          // availability returned by the server.
+          const byId = new Map<string, number>();
 
-      // 3) Record payment (blank = full authoritative invoice total).
-      const amount = paymentAmount.trim() === "" ? grandTotal : Number(paymentAmount);
-      let paymentId: string | null = null;
-      let receiptId: string | null = null;
-      let receiptNumber: string | null = null;
-      let paymentNote = "unpaid";
-
-      if (Number.isFinite(amount) && amount > 0) {
-        const paymentResult = await postPos({
-          action: "record_payment",
-          invoice_id: invoiceId,
-          idempotency_key: idemKey("pos-pay"),
-          payment: {
-            payment_method: paymentMethod,
-            amount,
-            payment_date: new Date().toISOString().slice(0, 10),
-            transaction_reference: transactionRef || null,
-          },
-        });
-        if (paymentResult.success === false || paymentResult.error) {
-          setLastSale({
-            invoiceId, invoiceNumber, grandTotal, paymentStatus: "unpaid", amountPaid: 0,
-            remainingBalance: grandTotal, paymentId: null, receiptId: null, receiptNumber: null,
-            inventoryApplied, inventoryNote,
-          });
+          for (const s of shortfalls) {
+            if (s.product_id) byId.set(String(s.product_id), Number(s.available ?? 0));
+          }
+          commitCart(
+            cartRef.current.map((l) =>
+              byId.has(l.product.id)
+                ? { ...l, product: { ...l.product, available_stock: byId.get(l.product.id) } }
+                : l,
+            ),
+          );
+          const details = shortfalls
+            .map((s) => `${s.product_name || "Item"}: requested ${Number(s.requested ?? 0)}, available ${Number(s.available ?? 0)}`)
+            .join(" · ");
           setMessage({
             kind: "err",
-            text: `Invoice ${invoiceNumber} created, but payment failed: ${String(paymentResult.error ?? paymentResult.code ?? "unknown")}`,
+            text: `Cannot complete checkout: requested quantity exceeds available stock. ${details}`,
           });
-          return;
+        } else {
+          setMessage({
+            kind: "err",
+            text: friendlyError(res.error, "Checkout could not be completed. Please check the details and try again."),
+          });
         }
-        const payment = paymentResult.payment as { id?: string; status?: string } | undefined;
-        paymentId = payment?.id ?? null;
-        setLastPaymentId(paymentId);
-        // Cash payments are auto-verified and return their receipt immediately.
-        const returnedReceipt = paymentResult.receipt as { id?: string; receipt_number?: string } | null | undefined;
-        if (returnedReceipt?.id) {
-          receiptId = returnedReceipt.id;
-          receiptNumber = returnedReceipt.receipt_number ?? null;
-        } else if (paymentId) {
-          // Non-cash verified payments (or future auto-confirm) can create receipt explicitly.
-          const created = await createReceiptFor(paymentId);
-          if (created) {
-            receiptId = created.id;
-            receiptNumber = created.receipt_number ?? null;
-          }
-        }
-        paymentNote = `${paymentMethod} ${amount.toFixed(2)}`;
+        return;
       }
 
-      // 4) Refresh authoritative invoice state (payment status/balance).
-      let paymentStatus = amount >= grandTotal && amount > 0 ? "paid" : amount > 0 ? "partial" : "unpaid";
-      let amountPaid = amount > 0 ? amount : 0;
-      let remainingBalance = Math.max(0, Math.round((grandTotal - amountPaid) * 100) / 100);
+      const invoice = res.invoice as {
+        id?: string;
+        invoice_number?: string;
+        subtotal?: number | string;
+        total_tax?: number | string;
+        grand_total?: number | string;
+        amount_paid?: number | string;
+        remaining_balance?: number | string;
+        payment_status?: string;
+      } | undefined;
+      if (!invoice?.id) {
+        setMessage({ kind: "err", text: "Checkout could not be completed. Please try again." });
+        return;
+      }
+
+      const paymentRow = res.payment as { id?: string; status?: string; amount?: number | string } | null | undefined;
+      const receiptRow = res.receipt as { id?: string; receipt_number?: string } | null | undefined;
+      const inventory = res.inventory as { applied?: number | string } | null | undefined;
+
+      const subtotal = Number(invoice.subtotal ?? 0);
+      const tax = Number(invoice.total_tax ?? 0);
+      const grandTotal = Number(invoice.grand_total ?? 0);
+      const amountPaid = Number(invoice.amount_paid ?? paymentRow?.amount ?? 0);
+      const remainingBalance = Number(invoice.remaining_balance ?? Math.max(0, round2(grandTotal - amountPaid)));
+
+      let paymentStatus: string;
+      if (paymentRow?.status === "pending") {
+        paymentStatus = "pending verification";
+      } else {
+        paymentStatus = String(
+          invoice.payment_status ?? (remainingBalance <= 0.005 ? "paid" : amountPaid > 0 ? "partial" : "unpaid"),
+        );
+      }
+
+      let cashTendered: number | null = null;
+      let change: number | null = null;
+      if (paymentMethod === "cash") {
+        const rawCash = cashReceived.trim();
+        const entered = rawCash !== "" ? Number(rawCash) : grandTotal;
+        cashTendered = Number.isFinite(entered) ? round2(entered) : grandTotal;
+        change = cashTendered > grandTotal ? round2(cashTendered - grandTotal) : 0;
+      }
 
       setLastSale({
-        invoiceId,
-        invoiceNumber,
+        invoiceId: invoice.id,
+        invoiceNumber: String(invoice.invoice_number ?? invoice.id.slice(0, 8)),
+        subtotal,
+        tax,
         grandTotal,
         paymentStatus,
         amountPaid,
         remainingBalance,
-        paymentId,
-        receiptId,
-        receiptNumber,
-        inventoryApplied,
-        inventoryNote,
+        paymentId: paymentRow?.id ?? null,
+        receiptId: receiptRow?.id ?? null,
+        receiptNumber: receiptRow?.receipt_number ?? null,
+        inventoryApplied: inventory?.applied === undefined ? null : Number(inventory.applied),
+        cashReceived: cashTendered,
+        changeDue: change,
       });
+      setLastPaymentId(paymentRow?.id ?? null);
 
-      const receiptText = receiptId
-        ? ` Receipt ${receiptNumber ?? receiptId.slice(0, 8)} ready to print.`
-        : paymentId && paymentMethod !== "cash"
+      const receiptText = receiptRow?.id
+        ? ` Receipt ${receiptRow.receipt_number ?? receiptRow.id.slice(0, 8)} ready to print.`
+        : paymentRow?.status === "pending"
           ? " Payment is pending verification — a receipt becomes available after verification."
           : "";
-      const stockText = invOk
-        ? ` Stock updated (${inventoryApplied} movement${inventoryApplied === 1 ? "" : "s"}).`
-        : " Stock update failed — check inventory.";
       setMessage({
-        kind: invOk ? "ok" : "err",
-        text: `Sale complete. Invoice ${invoiceNumber} · total ${grandTotal.toFixed(2)} · ${paymentNote}.${stockText}${receiptText}`,
+        kind: "ok",
+        text: `Sale complete — Invoice ${String(invoice.invoice_number ?? invoice.id.slice(0, 8))} · total ${grandTotal.toFixed(2)}.${receiptText}`,
       });
 
+      // Success: clear the cart and the retry keys.
+      attemptRef.current = null;
       commitCart([]);
       setProducts([]);
       setPaymentAmount("");
+      setCashReceived("");
       setTransactionRef("");
-      if (!invOk && inventoryNote) {
-        console.warn("[POS] inventory update failed:", inventoryNote);
-      }
     } catch (e) {
-      setMessage({ kind: "err", text: e instanceof Error ? e.message : "Checkout failed" });
+      // Network / unexpected error: keep the cart and retry keys so a retry
+      // replays the same checkout safely.
+      console.warn("[POS] checkout request failed:", e);
+      setMessage({
+        kind: "err",
+        text: "Checkout could not be completed — please try again. Your cart has been kept.",
+      });
     } finally {
+      checkoutInFlightRef.current = false;
       setBusy(false);
       focusScanner();
     }
@@ -407,7 +524,7 @@ export function PosTab() {
     try {
       const created = await createReceiptFor(paymentId);
       if (!created) {
-        setMessage({ kind: "err", text: "Receipt could not be created — the payment may still be pending verification." });
+        setMessage({ kind: "err", text: "Receipt is not available yet for this payment." });
         return;
       }
       setLastSale((s) => (s ? { ...s, receiptId: created.id, receiptNumber: created.receipt_number ?? null } : s));
@@ -420,11 +537,13 @@ export function PosTab() {
   }
 
   function nextCustomer() {
+    attemptRef.current = null;
     commitCart([]);
     setCart([]);
     setCustomerId("");
     setPaymentMethod("cash");
     setPaymentAmount("");
+    setCashReceived("");
     setTransactionRef("");
     setProducts([]);
     setQuery("");
@@ -482,7 +601,7 @@ export function PosTab() {
           {products.length > 0 && (
             <div className="table-responsive" style={{ marginTop: 12 }}>
               <table className="dash-table">
-                <thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Price</th><th></th></tr></thead>
+                <thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Price</th><th>Available</th><th></th></tr></thead>
                 <tbody>
                   {products.map((p) => (
                     <tr key={p.id}>
@@ -490,6 +609,7 @@ export function PosTab() {
                       <td>{p.sku ?? "—"}</td>
                       <td><code>{p.barcode ?? "—"}</code></td>
                       <td>{p.currency} {p.unit_price}</td>
+                      <td>{availableOf(p)}</td>
                       <td>
                         <button
                           className="btn btn-sm btn-primary"
@@ -518,45 +638,77 @@ export function PosTab() {
           {cart.length === 0 ? <p className="text-muted">Cart is empty.</p> : (
             <div className="table-responsive">
               <table className="dash-table">
-                <thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th></th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Requested qty</th>
+                    <th>Available stock</th>
+                    <th>Unit price</th>
+                    <th>Line total</th>
+                    <th></th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {cart.map((l) => (
-                    <tr key={l.product.id}>
-                      <td>{l.product.product_name}</td>
-                      <td>
-                        <input
-                          type="number" min={1} className="filter-input" style={{ width: 80 }}
-                          aria-label={`Quantity for ${l.product.product_name}`}
-                          value={l.quantity}
-                          onChange={(e) => {
-                            const q = Math.max(1, Number(e.target.value) || 1);
-                            commitCart(cartRef.current.map((x) =>
-                              x.product.id === l.product.id ? { ...x, quantity: q } : x));
-                          }}
-                        />
-                      </td>
-                      <td>{l.product.currency} {l.product.unit_price}</td>
-                      <td>
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => {
-                            commitCart(cartRef.current.filter((x) => x.product.id !== l.product.id));
-                            focusScanner();
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {cart.map((l) => {
+                    const available = availableOf(l.product);
+                    const short = l.quantity > available;
+                    const amount = round2(l.quantity * Number(l.product.unit_price ?? 0));
+                    const lineTax = round2((amount * Number(l.product.tax_percentage ?? 0)) / 100);
+                    return (
+                      <tr key={l.product.id}>
+                        <td>{l.product.product_name}</td>
+                        <td>
+                          <input
+                            type="number" min={1} className="filter-input" style={{ width: 80 }}
+                            aria-label={`Quantity for ${l.product.product_name}`}
+                            value={l.quantity}
+                            onChange={(e) => {
+                              const q = Math.max(1, Number(e.target.value) || 1);
+                              commitCart(cartRef.current.map((x) =>
+                                x.product.id === l.product.id ? { ...x, quantity: q } : x));
+                            }}
+                          />
+                        </td>
+                        <td data-testid={`pos-stock-${l.product.id}`}>
+                          <span className={short ? "text-danger" : undefined}>
+                            {available}
+                          </span>
+                          <div className="text-muted" style={{ fontSize: 12 }}>
+                            Requested: {l.quantity} · Available: {available}
+                          </div>
+                          {short && (
+                            <div className="text-danger" role="alert" style={{ fontSize: 12 }}>
+                              Only {available} in stock.
+                            </div>
+                          )}
+                        </td>
+                        <td>{l.product.currency} {l.product.unit_price}</td>
+                        <td>{round2(amount + lineTax).toFixed(2)}</td>
+                        <td>
+                          <button
+                            className="btn btn-sm btn-danger"
+                            onClick={() => {
+                              commitCart(cartRef.current.filter((x) => x.product.id !== l.product.id));
+                              focusScanner();
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-          <p className="text-muted">
-            Estimated total (display only): <strong>{cartTotal.toFixed(2)}</strong> — the authoritative
-            total is computed by the database RPC at invoice creation.
-          </p>
+          <div data-testid="pos-totals" style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+              <span>Subtotal: <strong>{cartTotals.subtotal.toFixed(2)}</strong></span>
+              <span>Tax: <strong>{cartTotals.tax.toFixed(2)}</strong></span>
+              <span>Grand total: <strong>{cartTotals.grandTotal.toFixed(2)}</strong></span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -581,15 +733,55 @@ export function PosTab() {
                 {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>
             </div>
+            {paymentMethod === "cash" ? (
+              <div className="form-field">
+                <label htmlFor="pos-cash">Cash received (blank = exact total)</label>
+                <input
+                  id="pos-cash"
+                  data-testid="pos-cash-received"
+                  className="filter-input"
+                  inputMode="decimal"
+                  placeholder={cartTotals.grandTotal.toFixed(2)}
+                  value={cashReceived}
+                  onChange={(e) => setCashReceived(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="form-field">
+                <label htmlFor="pos-amount">Amount (blank = full invoice total)</label>
+                <input id="pos-amount" className="filter-input" inputMode="decimal" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
+              </div>
+            )}
             <div className="form-field">
-              <label htmlFor="pos-amount">Amount (blank = full invoice total)</label>
-              <input id="pos-amount" className="filter-input" inputMode="decimal" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
-            </div>
-            <div className="form-field">
-              <label htmlFor="pos-ref">Transaction reference (card/bank/wallet)</label>
+              <label htmlFor="pos-ref">Transaction reference {paymentMethod === "cash" ? "(optional)" : ""}</label>
               <input id="pos-ref" className="filter-input" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} />
             </div>
           </div>
+
+          <div style={{ marginTop: 12, padding: 12, border: "1px solid var(--dash-border, #e5e7eb)", borderRadius: 8 }}>
+            <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+              <span>Subtotal: <strong>{cartTotals.subtotal.toFixed(2)}</strong></span>
+              <span>Tax: <strong>{cartTotals.tax.toFixed(2)}</strong></span>
+              <span>Grand total: <strong>{cartTotals.grandTotal.toFixed(2)}</strong></span>
+            </div>
+            {paymentMethod === "cash" && (
+              <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginTop: 8 }}>
+                <span>
+                  Cash received:{" "}
+                  <strong>{cashNum !== null && Number.isFinite(cashNum) && cashNum > 0 ? round2(cashNum).toFixed(2) : cartTotals.grandTotal.toFixed(2)}</strong>
+                </span>
+                <span data-testid="pos-change-due">
+                  Change due: <strong className={changeDue > 0 ? "text-danger" : undefined}>{changeDue.toFixed(2)}</strong>
+                </span>
+                {cashShort > 0 && (
+                  <span className="text-danger">
+                    Short by {cashShort.toFixed(2)} — recorded as a partial payment.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
           <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
             <button
               data-testid="pos-checkout"
@@ -617,11 +809,8 @@ export function PosTab() {
             </button>
           </div>
           <p className="text-muted" style={{ marginBottom: 0 }}>
-            Every step is idempotent: retried checkouts cannot double-charge or double-stock. Payments
-            are recorded by the <code>record_invoice_payment</code> RPC; stock by the
-            <code> apply_invoice_inventory_movements</code> RPC. No AI arithmetic is involved anywhere.
-            Cash payments are auto-verified and their receipt is created immediately; card/bank/wallet
-            payments stay pending until verified.
+            Cash payments are receipted immediately. Card, bank and wallet payments stay pending until
+            verified. A sale is saved only when every item is in stock.
           </p>
         </div>
       </div>
@@ -632,7 +821,15 @@ export function PosTab() {
           <div className="card-body">
             <div className="stat-grid">
               <div className="stat-card">
-                <div className="stat-label">Invoice total</div>
+                <div className="stat-label">Subtotal</div>
+                <div className="stat-value">{lastSale.subtotal.toFixed(2)}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Tax</div>
+                <div className="stat-value">{lastSale.tax.toFixed(2)}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Grand total</div>
                 <div className="stat-value">{lastSale.grandTotal.toFixed(2)}</div>
               </div>
               <div className="stat-card">
@@ -647,18 +844,27 @@ export function PosTab() {
                 <div className="stat-label">Payment status</div>
                 <div className="stat-value" style={{ fontSize: 18 }}>{lastSale.paymentStatus}</div>
               </div>
+              {lastSale.cashReceived !== null && (
+                <div className="stat-card">
+                  <div className="stat-label">Cash received</div>
+                  <div className="stat-value">{lastSale.cashReceived.toFixed(2)}</div>
+                </div>
+              )}
+              {lastSale.changeDue !== null && (
+                <div className="stat-card">
+                  <div className="stat-label">Change due</div>
+                  <div className="stat-value">{lastSale.changeDue.toFixed(2)}</div>
+                </div>
+              )}
               <div className="stat-card">
                 <div className="stat-label">Receipt</div>
                 <div className="stat-value" style={{ fontSize: 16 }}>{lastSale.receiptNumber ?? "—"}</div>
               </div>
               <div className="stat-card">
-                <div className="stat-label">Stock movements</div>
+                <div className="stat-label">Stock updated</div>
                 <div className="stat-value">{lastSale.inventoryApplied ?? "—"}</div>
               </div>
             </div>
-            {lastSale.inventoryNote && (
-              <div className="alert alert-warning" style={{ marginTop: 12 }}>{lastSale.inventoryNote}</div>
-            )}
             <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
               <a className="btn btn-secondary btn-sm" href={`/account/business/invoices/${lastSale.invoiceId}`}>
                 View invoice
