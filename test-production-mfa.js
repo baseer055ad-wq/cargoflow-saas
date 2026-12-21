@@ -2,6 +2,12 @@ const { createClient } = require('@supabase/supabase-js');
 const otplib = require('otplib');
 require('dotenv').config({ path: '.env.local' });
 
+// QA credentials are generated per run (or supplied via QA_TEST_PASSWORD);
+// never hardcode passwords in tracked scripts.
+const { randomBytes } = require('crypto');
+const generateTestPassword = () =>
+  process.env.QA_TEST_PASSWORD || randomBytes(24).toString('base64url');
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -201,7 +207,7 @@ async function testResetFlow(userData) {
     console.log('MFA verified successfully! AAL2 established');
     
     // Now update password
-    const newPassword = 'NewTestPass123!';
+    const newPassword = generateTestPassword();
     const { data: updateData, error: updateError } = await userClient.auth.updateUser({
       password: newPassword
     });
@@ -259,7 +265,7 @@ async function testResetFlow(userData) {
     console.log('\n--- NO MFA ENABLED - Standard reset flow ---');
     
     // Update password directly
-    const newPassword = 'NewTestPass123!';
+    const newPassword = generateTestPassword();
     const { data: updateData, error: updateError } = await userClient.auth.updateUser({
       password: newPassword
     });
@@ -291,7 +297,7 @@ async function testExpiredLink() {
   
   // Generate a link and then try to use it twice
   const email = `test-expired-${Date.now()}@example.com`;
-  const password = 'TestPass123!';
+  const password = generateTestPassword();
   
   const { data: signUpData } = await adminClient.auth.admin.createUser({
     email,
@@ -336,7 +342,7 @@ async function main() {
   // Test 1: User WITH MFA enabled
   const mfaUser = await createTestUser(
     `test-mfa-${Date.now()}@example.com`,
-    'TestPass123!',
+    generateTestPassword(),
     true
   );
   
@@ -347,7 +353,7 @@ async function main() {
   // Test 2: User WITHOUT MFA
   const noMfaUser = await createTestUser(
     `test-nomfa-${Date.now()}@example.com`,
-    'TestPass123!',
+    generateTestPassword(),
     false
   );
   

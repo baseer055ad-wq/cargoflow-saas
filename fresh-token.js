@@ -2,6 +2,12 @@ const { createClient } = require('@supabase/supabase-js');
 const otplib = require('otplib');
 require('dotenv').config({ path: '.env.local' });
 
+// QA credentials are generated per run (or supplied via QA_TEST_PASSWORD);
+// never hardcode passwords in tracked scripts.
+const { randomBytes } = require('crypto');
+const generateTestPassword = () =>
+  process.env.QA_TEST_PASSWORD || randomBytes(24).toString('base64url');
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -16,7 +22,7 @@ function generateTotp(secret) {
 async function main() {
   // Create fresh non-MFA user
   const email = `test-callback-${Date.now()}@example.com`;
-  const password = 'TestPass123!';
+  const password = generateTestPassword();
   
   console.log(`Creating user: ${email}`);
   

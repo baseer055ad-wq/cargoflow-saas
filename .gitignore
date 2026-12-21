@@ -3,12 +3,16 @@ node_modules/
 out/
 .env
 .env.local
+.env.local.staging
+.env*.local.*
 .env.*.local
 .env.staging
 .env.staging*
 .env.production
 .env.production*
 !.env.example
+# Local credential / private test workspace (never commit)
+.rc-work/
 .DS_Store
 *.log
 .netlify/
@@ -26,3 +30,17 @@ test-results/
 # Supabase CLI local state
 supabase/.temp/
 supabase/.branches/
+# Private local QA scripts that reference test accounts/credentials
+# (keep untracked; generated QA scripts use runtime credentials instead)
+check-date.mjs
+checkout-check.mjs
+create-test-accounts.js
+phase1-security-tests.js
+phase2-business-retail-tests.js
+phase3-payment-subscription-tests.js
+phase4-cargoflow-regression-tests.js
+rpc-test.mjs
+set-staging-test-passwords.js
+test-api.mjs
+test-api2.mjs
+test-rpc*.mjs
