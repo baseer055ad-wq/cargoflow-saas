@@ -1,6 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  resolveWorkspaceTimeZone,
+  todayInTimeZone,
+  formatDatePakistan,
+  formatDateTimePakistan,
+} from "@/lib/business/dates";
 
 /**
  * POS terminal — barcode scanner-ready checkout.
@@ -122,6 +128,7 @@ export function PosTab() {
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [lastSale, setLastSale] = useState<SaleSummary | null>(null);
   const [lastPaymentId, setLastPaymentId] = useState<string | null>(null);
+  const [workspaceTimeZone, setWorkspaceTimeZone] = useState("UTC");
 
   const scanInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<string[]>([]);
@@ -143,13 +150,32 @@ export function PosTab() {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const { data } = await supabase
-        .from("business_customers")
-        .select("id, customer_name, company_name, outstanding_balance")
-        .eq("user_id", user.id)
-        .order("customer_name")
-        .limit(200);
+      const [{ data }, { data: settings }, { data: profile }] = await Promise.all([
+        supabase
+          .from("business_customers")
+          .select("id, customer_name, company_name, outstanding_balance")
+          .eq("user_id", user.id)
+          .order("customer_name")
+          .limit(200),
+        supabase
+          .from("business_settings")
+          .select("timezone, default_currency")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("country_code")
+          .eq("id", user.id)
+          .maybeSingle(),
+      ]);
       setCustomers((data as Customer[]) ?? []);
+      setWorkspaceTimeZone(
+        resolveWorkspaceTimeZone({
+          businessTimeZone: (settings as { timezone?: string | null } | null)?.timezone ?? null,
+          currency: (settings as { default_currency?: string | null } | null)?.default_currency ?? null,
+          userCountryCode: (profile as { country_code?: string | null } | null)?.country_code ?? null,
+        }),
+      );
     })();
     focusScanner();
   }, [focusScanner]);
@@ -321,7 +347,7 @@ export function PosTab() {
 
       const payment: Record<string, unknown> = {
         payment_method: paymentMethod,
-        payment_date: new Date().toISOString().slice(0, 10),
+        payment_date: todayInTimeZone(workspaceTimeZone),
         idempotency_key: attempt.paymentKey,
       };
 

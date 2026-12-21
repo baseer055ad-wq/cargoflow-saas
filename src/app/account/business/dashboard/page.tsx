@@ -277,6 +277,7 @@ function BusinessDashboardPageInner() {
       .select("id, invoice_number, invoice_date, customer_name, grand_total, amount_paid, remaining_balance, payment_status, currency")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(10);
 
     if (data) {

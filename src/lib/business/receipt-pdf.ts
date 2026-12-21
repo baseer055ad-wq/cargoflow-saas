@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { formatCurrency, type SupportedCurrency } from "./currency";
 import { getPaymentMethodLabel } from "@/lib/business/payment-methods";
+import { formatDatePakistan, formatDateTimePakistan } from "@/lib/business/dates";
 
 export type ReceiptTemplate = "standard" | "thermal-80mm" | "thermal-58mm";
 
@@ -217,8 +218,9 @@ function calculateContentHeight(layout: LayoutCalculator): number {
     height += 4;
 
     // DETAILS (each starts at y-1 and may wrap)
+    const receiptDate = formatDatePakistan(new Date(data.receipt.receipt_date), "Asia/Karachi");
     const detailLines = [
-      `Date: ${new Date(data.receipt.receipt_date).toLocaleDateString("en-GB")}`,
+      `Date: ${receiptDate}`,
       `Receipt #: ${data.receipt.receipt_number}`,
       `Customer: ${data.customer?.customer_name || data.invoice?.customer_name || "Walk-in Customer"}`,
       `Payment Method: ${getPaymentMethodLabel(data.receipt.payment_method)}`,
@@ -283,6 +285,15 @@ function calculateContentHeight(layout: LayoutCalculator): number {
     height += 10;
     // "Visit again": drawText at y-2, size 7 → height 11 (2+7+2)
     height += 11;
+    // Payment breakdown drawn after the footer (must be included or the lines
+    // fall below the page and get clipped).
+    if (data.receipt.payment_method === "cash" && data.receipt.remaining_balance !== undefined && data.receipt.remaining_balance !== null) {
+      // y -= 6 + "Tendered" (size 7 → 9) + y -= 6 + "Change returned" (size 7 → 9)
+      height += 6 + 9 + 6 + 9;
+    } else if (data.receipt.payment_method !== "cash") {
+      // y -= 6 + "Payment" (size 7 → 9)
+      height += 6 + 9;
+    }
   } else {
     // A4 layout - keep existing estimates
     height += 60; // company header
@@ -370,8 +381,9 @@ export async function generateReceiptPDF(data: ReceiptData, template: ReceiptTem
 
   // ===== RECEIPT DETAILS =====
   // For A4 (standard), receipt number is already shown in header, so exclude from details
+  const receiptDate = formatDatePakistan(new Date(data.receipt.receipt_date), "Asia/Karachi");
   const details = [
-    { label: "Date:", value: new Date(data.receipt.receipt_date).toLocaleDateString("en-GB") },
+    { label: "Date:", value: receiptDate },
     ...(!isThermal ? [] : [{ label: "Receipt #:", value: data.receipt.receipt_number }]),
     { label: "Customer:", value: data.customer?.customer_name || data.invoice?.customer_name || "Walk-in Customer" },
     { label: "Payment Method:", value: getPaymentMethodLabel(data.receipt.payment_method) },
@@ -523,6 +535,27 @@ export async function generateReceiptPDF(data: ReceiptData, template: ReceiptTem
     y -= 5;
     y = drawText(page, "Thank you for your business!", centerX, y, { font: fonts.bold, size: 8, color: textColor, align: "center", fonts });
     y = drawText(page, "Visit again", centerX, y - 2, { font: fonts.regular, size: 7, color: darkGray, align: "center", fonts });
+    
+    // Payment breakdown for thermal receipts
+    const paymentMethod = data.receipt.payment_method;
+    const amountReceived = data.receipt.amount_received;
+    const changeDue = data.receipt.remaining_balance; // remaining_balance is change for cash
+
+    if (paymentMethod === "cash" && changeDue !== undefined && changeDue !== null) {
+      y -= 6;
+      y = drawText(page, `Tendered: ${formatCurrency(amountReceived, currency)}`, margin, y, {
+        font: fonts.regular, size: 7, color: textColor, maxWidth: contentWidth, wrap: true, fonts
+      });
+      y -= 6;
+      y = drawText(page, `Change returned: ${formatCurrency(changeDue, currency)}`, margin, y, {
+        font: fonts.bold, size: 7, color: primaryColor, maxWidth: contentWidth, wrap: true, fonts
+      });
+    } else if (paymentMethod !== "cash") {
+      y -= 6;
+      y = drawText(page, `Payment: ${formatCurrency(amountReceived, currency)}`, margin, y, {
+        font: fonts.regular, size: 7, color: textColor, maxWidth: contentWidth, wrap: true, fonts
+      });
+    }
   } else {
     y -= 20;
     
@@ -549,9 +582,12 @@ export async function generateReceiptPDF(data: ReceiptData, template: ReceiptTem
   // ===== THERMAL TRIM =====
   if (isThermal) {
     const usedHeight = requiredHeight - y - margin;
-    // Content is anchored from the top, so shrinking the page would clip the
-    // header. Only ever expand when the estimate was too small.
-    const finalPageHeight = Math.max(requiredHeight, usedHeight + margin * 2, 200);
+    const finalPageHeight = Math.max(usedHeight + margin * 2, 200);
+    // The content is positioned from the top of the initial page. Translate it
+    // by the height delta so the header stays anchored when the page grows or
+    // shrinks — otherwise an estimate shortfall pushes the last lines below
+    // the bottom edge instead of extending the page.
+    page.translateContent(0, finalPageHeight - requiredHeight);
     page.setSize(layout.pageWidth, finalPageHeight);
   }
 

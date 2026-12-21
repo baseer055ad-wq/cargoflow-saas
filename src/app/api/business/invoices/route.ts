@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
 import { checkBusinessAccess, subscriptionGateResponse } from "@/lib/business/access";
+import { resolveWorkspaceTimeZone, todayInTimeZone } from "@/lib/business/dates";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,7 +37,8 @@ export async function GET(request: Request) {
     `)
     .eq("user_id", context.user.id)
     .eq("is_archived", is_archived)
-    .order("invoice_date", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (status) {
     query = query.eq("payment_status", status);
@@ -84,13 +86,27 @@ export async function POST(request: Request) {
   // Verify business settings exist and belong to user
   const { data: settings } = await supabase
     .from("business_settings")
-    .select("id, default_currency")
+    .select("id, default_currency, timezone")
     .eq("user_id", context.user.id)
     .maybeSingle();
 
   if (!settings) {
     return NextResponse.json({ error: "Business settings not configured" }, { status: 400 });
   }
+
+  // Default invoice date is "today" in the workspace timezone
+  // (business setting > profile country > currency > UTC), never raw UTC.
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("country_code")
+    .eq("id", context.user.id)
+    .maybeSingle();
+  const workspaceTz = resolveWorkspaceTimeZone({
+    businessTimeZone: (settings as { timezone?: string | null }).timezone ?? null,
+    currency: (settings as { default_currency?: string | null }).default_currency ?? null,
+    userCountryCode: (profile as { country_code?: string | null } | null)?.country_code ?? null,
+  });
+  const defaultInvoiceDate = todayInTimeZone(workspaceTz);
 
   // Validate customer if customer_id provided (early validation for better UX)
   const customer_id = body.customer_id && body.customer_id.trim() ? body.customer_id : null;
@@ -124,7 +140,7 @@ export async function POST(request: Request) {
   // Build invoice payload for the atomic creation RPC
   const invoicePayload = {
     business_settings_id: settings.id,
-    invoice_date: body.invoice_date || new Date().toISOString().split("T")[0],
+    invoice_date: body.invoice_date || defaultInvoiceDate,
     due_date: body.due_date || null,
     purchase_order_ref: body.purchase_order_ref || null,
     currency: body.currency || settings.default_currency,

@@ -182,4 +182,26 @@ describe("PDF edge cases", () => {
       }
     });
   }
+
+  for (const template of ["thermal-80mm", "thermal-58mm"] as ReceiptTemplate[]) {
+    it(`cash receipt ${template} keeps tendered and change lines inside the page`, async () => {
+      const cashReceiptData = {
+        ...receiptData,
+        receipt: {
+          ...receiptData.receipt,
+          payment_method: "cash",
+          amount_received: 100_000,
+          remaining_balance: 1_234.5,
+        },
+      };
+      const bytes = await generateReceiptPDF(cashReceiptData, template);
+      const file = path.join(OUT, `edge-receipt-cash-${template}.pdf`);
+      fs.writeFileSync(file, bytes);
+      const { pages, text } = await inspect(file);
+      pages.forEach((p, i) => assertInside(p, `cash ${template} page ${i + 1}`));
+      expect(text).toContain("Tendered:");
+      expect(text).toContain("Change returned:");
+      expect(text).toContain("Visit again");
+    });
+  }
 });

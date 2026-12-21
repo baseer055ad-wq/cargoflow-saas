@@ -25,7 +25,7 @@ function InvoiceEditPageInner({ params }: { params: Promise<{ id: string }> }) {
   const [loadFailed, setLoadFailed] = useState(false);
 
   const [invoice, setInvoice] = useState({
-    invoice_date: new Date().toISOString().split("T")[0],
+    invoice_date: "",
     due_date: "",
     purchase_order_ref: "",
     currency: "PKR",

@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { SubscriptionGate } from "@/components/SubscriptionGate";
 import type { BusinessSettings, BusinessCustomer, BusinessProduct, SalesInvoice, SalesInvoiceLine } from "@/lib/types";
 import { formatMoney } from "@/lib/utils";
+import { resolveWorkspaceTimeZone, todayInTimeZone } from "@/lib/business/dates";
 
 const UNITS = ["PCS", "KG", "M", "CM", "L", "ML", "BOX", "PACK", "DOZEN", "SET", "ROLL", "BAG", "BOTTLE", "CAN", "JAR", "TUBE", "SHEET", "M2", "M3", "FT", "IN", "YD", "OZ", "LB", "TON"];
 
@@ -21,6 +22,7 @@ function InvoiceGeneratorPageInner() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
+  const [workspaceTimeZone, setWorkspaceTimeZone] = useState("Asia/Karachi");
   const router = useRouter();
   
   // Confirmation screen state
@@ -28,7 +30,7 @@ function InvoiceGeneratorPageInner() {
 
   // Invoice form state
   const [invoice, setInvoice] = useState({
-    invoice_date: new Date().toISOString().split("T")[0],
+    invoice_date: todayInTimeZone("Asia/Karachi"),
     due_date: "",
     purchase_order_ref: "",
     currency: "PKR",
@@ -66,7 +68,7 @@ function InvoiceGeneratorPageInner() {
       // Get profile
       const { data: profileData } = await supabase
         .from("profiles")
-        .select("full_name, company_name, email, role")
+        .select("full_name, company_name, email, role, country_code")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -93,13 +95,22 @@ function InvoiceGeneratorPageInner() {
         .eq("user_id", user.id)
         .maybeSingle();
 
+      const workspaceTz = resolveWorkspaceTimeZone({
+        businessTimeZone: (settingsData as { timezone?: string | null } | null)?.timezone ?? null,
+        currency: (settingsData as { default_currency?: string | null } | null)?.default_currency ?? null,
+        userCountryCode: (profileData as { country_code?: string | null } | null)?.country_code ?? null,
+      });
+      setWorkspaceTimeZone(workspaceTz);
       if (settingsData) {
         setSettings(settingsData as any);
         setInvoice(prev => ({
           ...prev,
           currency: settingsData.default_currency,
           template_id: "standard",
+          invoice_date: todayInTimeZone(workspaceTz),
         }));
+      } else {
+        setInvoice(prev => ({ ...prev, invoice_date: todayInTimeZone(workspaceTz) }));
       }
 
       // Get customers
@@ -462,7 +473,7 @@ function InvoiceGeneratorPageInner() {
   const handleNewInvoice = () => {
     setCreatedInvoice(null);
     setInvoice({
-      invoice_date: new Date().toISOString().split("T")[0],
+      invoice_date: todayInTimeZone(workspaceTimeZone),
       due_date: "",
       purchase_order_ref: "",
       currency: settings?.default_currency || "PKR",

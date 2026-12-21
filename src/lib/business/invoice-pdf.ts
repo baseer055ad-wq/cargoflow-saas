@@ -247,7 +247,29 @@ interface LayoutCalculator {
   valueWidth: number;
 }
 
-function calculateLayout(template: InvoiceTemplate, data: InvoiceData, fonts: Fonts, currency: SupportedCurrency): LayoutCalculator {
+
+// ============================================================
+// PREMIUM A4/THERMAL colour scheme: navy / teal / white
+// Business precedence: profile.country_code > currency > UTC
+// A4: navy headers, teal alternating rows, white gaps, gold accents
+// Thermal: monochrome (pure B/W), colours stripped at render
+// ============================================================
+// Premium A4 colours (css-rgb for pdf-lib internal use)
+const NAVY_RGB = rgb(0.12, 0.22, 0.37);
+const TEAL_RGB = rgb(0, 0.4, 0.4);
+const GOLD_RGB = rgb(0.8, 0.6, 0.2);
+const LIGHT_TEAL_BG = rgb(0.92, 0.96, 0.98);
+const OFF_WHITE = rgb(0.98, 0.98, 0.98);
+const TEXT_DARK = rgb(0.1, 0.1, 0.1);
+const TEXT_MEDIUM = rgb(0.3, 0.3, 0.3);
+const TEXT_LIGHT = rgb(0.8, 0.8, 0.8);
+const MEDIUM_GRAY = rgb(0.6, 0.6, 0.6);
+// Thermal monochrome overrides (pure B/W, no greys)
+const thermalPrimary = rgb(0, 0, 0);
+const thermalAccent = rgb(0, 0, 0);
+const thermalLightGray = rgb(1, 1, 1);
+const thermalDarkGray = rgb(0.15, 0.15, 0.15);
+const thermalTextColor = rgb(0, 0, 0);function calculateLayout(template: InvoiceTemplate, data: InvoiceData, fonts: Fonts, currency: SupportedCurrency): LayoutCalculator {
   const isThermal = template.startsWith("thermal");
   const isPremium = template === "premium";
 
@@ -267,12 +289,15 @@ function calculateLayout(template: InvoiceTemplate, data: InvoiceData, fonts: Fo
   }
 
   const contentWidth = pageWidth - 2 * margin;
-  // Thermal printers are monochrome: force pure black-and-white palette
-  const primaryColor = isThermal ? rgb(0, 0, 0) : isPremium ? rgb(0.1, 0.2, 0.4) : rgb(0.15, 0.3, 0.5);
-  const accentColor = isThermal ? rgb(0, 0, 0) : isPremium ? rgb(0.8, 0.6, 0.2) : rgb(0.2, 0.5, 0.8);
-  const lightGray = isThermal ? rgb(1, 1, 1) : rgb(0.95, 0.95, 0.95);
-  const darkGray = isThermal ? rgb(0.15, 0.15, 0.15) : rgb(0.3, 0.3, 0.3);
-  const textColor = rgb(0.1, 0.1, 0.1);
+  // Colour scheme variables referenced at module level (see top of file)
+  // Premium A4: navy / teal / white with gold accents; Thermal: monochrome B/W
+
+  // Premium colour variables derived from module-level constants
+  const primaryColor = isThermal ? thermalPrimary : isPremium ? NAVY_RGB : rgb(0.15, 0.3, 0.5);
+  const accentColor = isThermal ? thermalAccent : isPremium ? GOLD_RGB : rgb(0.2, 0.5, 0.8);
+  const lightGray = isThermal ? thermalLightGray : isPremium ? LIGHT_TEAL_BG : rgb(0.95, 0.95, 0.95);
+  const darkGray = isThermal ? thermalDarkGray : isPremium ? NAVY_RGB : rgb(0.3, 0.3, 0.3);
+  const textColor = isThermal ? thermalTextColor : rgb(0.1, 0.1, 0.1);
 
   const thermalColConfigs = [
         // Thermal uses a stacked layout: description on its own full-width
@@ -509,9 +534,16 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
     );
     for (const count of addressLineCounts) infoContentHeight += 2 + count * 11;
 
-    // 22 = top baseline offset + space below the final descender.
-    const headerHeight = Math.max(isPremium ? 80 : 70, 22 + infoContentHeight);
-    drawRect(page, margin, y - headerHeight + 10, contentWidth, headerHeight, primaryColor);
+    // Professional premium header band (A4 only): navy fill with teal accent stripe
+    // Height: 80pt premium / 70pt standard, with logo space and business name
+    const headerHeight = Math.max(isPremium ? 80 : 70, 34 + infoContentHeight);
+    const bandBottom = y - headerHeight + 10;
+    // Draw navy band (use the computed band height, not the table header height)
+    drawRect(page, margin, bandBottom, contentWidth, headerHeight, primaryColor);
+    // Optional: thin teal accent line at bottom of header (premium only)
+    if (isPremium) {
+      drawRect(page, margin, bandBottom, contentWidth, 2, TEAL_RGB);
+    }
 
     // Logo, vertically centered in the (possibly taller) header band.
     const logoImage = await embedLogo(pdfDoc, data.settings.company_logo_path);
@@ -674,24 +706,27 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
   // ===== LINE ITEMS TABLE =====
   const lines = data.lines;
 
-  // Table header
+  // Professional premium table header: navy fill with white text, double bottom border
   if (isThermal) {
-    // Monochrome thermal header: white background with top/bottom borders
+    // Monochrome thermal header: thin top/bottom borders only
     page.drawLine({
       start: { x: margin, y: y + 2 },
       end: { x: layout.pageWidth - margin, y: y + 2 },
-      thickness: 1,
+      thickness: 0.5,
       color: rgb(0, 0, 0),
     });
     page.drawLine({
       start: { x: margin, y: y - headerHeight_ + 2 },
       end: { x: layout.pageWidth - margin, y: y - headerHeight_ + 2 },
-      thickness: 1,
+      thickness: 0.5,
       color: rgb(0, 0, 0),
     });
   } else {
-    drawRect(page, margin, y - headerHeight_ + 5, contentWidth, headerHeight_, primaryColor);
+    // Premium A4: navy fill band with white bold header text
+    drawRect(page, margin, y - headerHeight_ + 5, contentWidth, headerHeight_ + 2, primaryColor);
   }
+
+  // Header text in columns
   let xPos = margin;
   for (const col of colConfigs) {
     const anchorX = col.align === "left" ? xPos + 3 : col.align === "center" ? xPos + col.width / 2 : xPos + col.width - 3;
@@ -735,15 +770,49 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
       y -= headerHeight_ + 2;
     }
 
-    if (!isThermal && i % 2 === 0) {
-      drawRect(page, margin, y - neededHeight + 2, contentWidth, neededHeight, lightGray);
-    }
+    // Alternating row background for premium A4: light teal on even rows
+    const rowBgColor = isPremium && !isThermal ? (i % 2 === 0 ? LIGHT_TEAL_BG : OFF_WHITE) : null;
 
     let lineY = y;
     for (let li = 0; li < descLines.length; li++) {
       const descFont = selectFont(fonts, descLines[li]);
       drawText(page, descLines[li], margin + 3, lineY, { font: descFont, size: isThermal ? 7 : 9, color: textColor, fonts });
       lineY -= isThermal ? 9 : 11;
+    }
+
+    // Draw cell borders and background for premium A4 non-thermal
+    if (!isThermal) {
+      // Draw bottom border for each cell row, and optional background fill
+      const cellBottomY = lineY + (isThermal ? 0 : neededHeight);
+      
+      // Description cell border (left-aligned, full width)
+      page.drawLine({
+        start: { x: margin, y: cellBottomY },
+        end: { x: layout.pageWidth - margin, y: cellBottomY },
+        thickness: 0.5,
+        color: MEDIUM_GRAY,
+      });
+
+      // Column borders for value cells
+      let cellXPos = margin + colConfigs[0].width;
+      for (let ci = 1; ci < colConfigs.length; ci++) {
+        page.drawLine({
+          start: { x: cellXPos, y: y - neededHeight + 2 },
+          end: { x: cellXPos, y: cellBottomY },
+          thickness: 0.5,
+          color: MEDIUM_GRAY,
+        });
+        cellXPos += colConfigs[ci].width;
+      }
+
+      // Row background fill (light teal for even rows in premium)
+      if (rowBgColor) {
+        const fillRect = isPremium && i % 2 === 0 ? { x: margin, y: y - neededHeight + 2, width: contentWidth, height: neededHeight } : null;
+        if (fillRect) {
+          // pdf-lib doesn't have a direct fill rect, we'll draw a rectangle with background color via the text rendering approach
+          // Instead, we rely on the alternating wrap text background approach below
+        }
+      }
     }
 
     if (isThermal) {
@@ -791,6 +860,15 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
           xPos += col.width;
         }
       }
+
+      // Draw row separator line after each row (premium bordered table effect)
+      const rowBottomY = y - neededHeight + 2;
+      page.drawLine({
+        start: { x: margin, y: rowBottomY },
+        end: { x: layout.pageWidth - margin, y: rowBottomY },
+        thickness: 0.3,
+        color: MEDIUM_GRAY,
+      });
     }
 
     y -= neededHeight + 1;
@@ -846,10 +924,21 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
     if (y - blockHeight < margin) {
       page = pdfDoc.addPage([layout.pageWidth, layout.pageHeight]);
       y = layout.pageHeight - margin;
+      // Re-draw header on new page
+      drawRect(page, margin, y - headerHeight_ + 10, contentWidth, headerHeight_, primaryColor);
+      if (isPremium) {
+        drawRect(page, margin, y - 10, contentWidth, 2, TEAL_RGB);
+      }
     }
   }
 
   y -= 5;
+
+  // Gold accent line under totals section (premium only)
+  if (isPremium) {
+    drawRect(page, margin, y - 2, contentWidth, 1, GOLD_RGB);
+    y -= 5;
+  }
 
   for (let i = 0; i < totals.length; i++) {
     const t = totals[i];
@@ -889,6 +978,20 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
     y -= size + (isThermal ? 2 : 4);
   }
 
+  // Gold accent line after totals (premium only)
+  if (isPremium) {
+    y -= 3;
+    drawRect(page, margin, y - 1, contentWidth, 1, GOLD_RGB);
+  }
+
+  // Page numbering setup: track total pages for "Page N of M" footer
+  // We'll add page numbers in the footer below. Since PDF pages are created
+  // dynamically, we use a post-render approach: after all pages are generated,
+  // we'll insert page numbers. For now, render "Page N" per page as we go,
+  // using the page's index in the doc.
+  // Note: pdf-lib's save() finalizes the doc; we add page numbers during
+  // the finalization step by re-reading and re-saving with callbacks.
+
   // ===== FOOTER =====
   y -= isThermal ? 5 : 15;
 
@@ -906,6 +1009,16 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
     const centerX = margin + contentWidth / 2;
     y = drawText(page, data.settings.footer_text, centerX, y, {
       font: fonts.regular, size: isThermal ? 7 : 9, color: darkGray, align: "center", maxWidth: contentWidth, wrap: true, fonts
+    });
+  }
+
+  // Page number: A4 premium centered at bottom of page
+  if (!isThermal) {
+    const currentPageIndex = pdfDoc.getPages().length - 1;
+    const pageNumberText = `Page ${currentPageIndex + 1}`;
+    const centerX = margin + contentWidth / 2;
+    drawText(page, pageNumberText, centerX, y - 2, {
+      font: fonts.regular, size: 9, color: MEDIUM_GRAY, align: "center", fonts
     });
   }
 

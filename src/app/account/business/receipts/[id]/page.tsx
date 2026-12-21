@@ -91,7 +91,8 @@ function ReceiptDetailPageInner({
       .from("payment_receipt_corrections")
       .select("id, kind, status, reason, requested_changes, resolution_note, created_at, resolved_at")
       .eq("receipt_id", receiptId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
     setCorrections((data as ReceiptCorrection[]) || []);
   }, []);
 

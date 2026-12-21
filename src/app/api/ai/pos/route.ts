@@ -4,6 +4,26 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthContext } from "@/lib/auth";
 import { gateAiAgent } from "@/lib/ai/flags";
 import { checkDailyLimit, recordUsage, usageLimitResponse } from "@/lib/ai/usage";
+import { resolveWorkspaceTimeZone, todayInTimeZone } from "@/lib/business/dates";
+import { extractErrorMessage } from "@/lib/errors";
+
+async function workspaceToday(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  settings: { timezone?: string | null; default_currency?: string | null } | null,
+): Promise<string> {
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("country_code")
+    .eq("id", userId)
+    .maybeSingle();
+  const tz = resolveWorkspaceTimeZone({
+    businessTimeZone: settings?.timezone ?? null,
+    currency: settings?.default_currency ?? null,
+    userCountryCode: (profile as { country_code?: string | null } | null)?.country_code ?? null,
+  });
+  return todayInTimeZone(tz);
+}
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -83,7 +103,7 @@ export async function POST(request: Request) {
 
         const { data: settings, error: settingsErr } = await supabase
           .from("business_settings")
-          .select("id, default_currency")
+          .select("id, default_currency, timezone")
           .eq("user_id", userId)
           .maybeSingle();
         if (settingsErr) throw settingsErr;
@@ -93,7 +113,7 @@ export async function POST(request: Request) {
 
         const invoicePayload = {
           business_settings_id: settings.id,
-          invoice_date: new Date().toISOString().slice(0, 10),
+          invoice_date: await workspaceToday(supabase, userId, settings),
           template_id: "standard",
           ...invoice,
           currency: invoice.currency || settings.default_currency || "PKR",
@@ -127,7 +147,7 @@ export async function POST(request: Request) {
         // business settings here (same as /api/business/invoices does).
         const { data: settings, error: settingsErr } = await supabase
           .from("business_settings")
-          .select("id, default_currency")
+          .select("id, default_currency, timezone")
           .eq("user_id", userId)
           .maybeSingle();
         if (settingsErr) throw settingsErr;
@@ -137,7 +157,7 @@ export async function POST(request: Request) {
 
         const invoicePayload = {
           business_settings_id: settings.id,
-          invoice_date: new Date().toISOString().slice(0, 10),
+          invoice_date: await workspaceToday(supabase, userId, settings),
           template_id: "standard",
           ...invoice,
           currency: invoice.currency || settings.default_currency || "PKR",
@@ -189,7 +209,9 @@ export async function POST(request: Request) {
         const { data, error } = await supabase.rpc("create_invoice_receipt", {
           p_payment_id: payment_id,
           p_notes: notes || null,
-          p_receipt_date: receipt_date || new Date().toISOString().slice(0, 10),
+          // Null lets the RPC default to the payment date (or workspace today),
+          // never the server's UTC calendar date.
+          p_receipt_date: receipt_date || null,
         });
 
         if (error) throw error;
@@ -249,12 +271,6 @@ export async function POST(request: Request) {
     }
   } catch (e: unknown) {
     console.error(`[POS action ${action}] error:`, e);
-    const msg =
-      e instanceof Error
-        ? e.message
-        : typeof e === "object" && e !== null && "message" in e && typeof (e as { message?: unknown }).message === "string"
-          ? (e as { message: string }).message
-          : "Internal error";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ error: extractErrorMessage(e) }, { status: 500 });
   }
 }

@@ -127,7 +127,8 @@ export async function GET() {
     .select("id, invoice_number, invoice_date, customer_name, grand_total, payment_status, currency")
     .eq("business_settings_id", businessId)
     .eq("is_archived", false)
-    .order("invoice_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(5);
 
   const { data: recentPayments } = await supabase
@@ -135,7 +136,8 @@ export async function GET() {
     .select("id, payment_number, payment_date, amount, payment_method, status, sales_invoices!inner(customer_name)")
     .eq("business_settings_id", businessId)
     .eq("status", "verified")
-    .order("payment_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(5);
 
   const recent_transactions = [

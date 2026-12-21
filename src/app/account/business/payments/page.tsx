@@ -118,18 +118,25 @@ function PaymentsPageInner() {
           .select("*")
           .eq("user_id", user.id)
           .eq("customer_id", customer.id)
-          .order("invoice_date", { ascending: false }),
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false }),
         supabase
           .from("sales_invoices")
           .select("*")
           .eq("user_id", user.id)
           .eq("customer_name", customer.customer_name)
-          .order("invoice_date", { ascending: false }),
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false }),
       ]);
 
       const merged = new Map<string, SalesInvoice>();
       [...(byId || []), ...(byName || [])].forEach((inv: any) => merged.set(inv.id, inv as SalesInvoice));
-      const invoices = Array.from(merged.values()).sort((a, b) => (a.invoice_date < b.invoice_date ? 1 : -1));
+      const invoices = Array.from(merged.values()).sort((a, b) => {
+        const ac = String((a as { created_at?: string | null }).created_at ?? "");
+        const bc = String((b as { created_at?: string | null }).created_at ?? "");
+        if (ac !== bc) return ac < bc ? 1 : -1;
+        return String(b.id) < String(a.id) ? -1 : String(b.id) > String(a.id) ? 1 : 0;
+      });
       setCustomerInvoices(invoices);
 
       const invoiceIds = invoices.map((inv) => inv.id);
@@ -144,7 +151,8 @@ function PaymentsPageInner() {
         .select("*, sales_invoices!inner(invoice_number)")
         .eq("user_id", user.id)
         .in("invoice_id", invoiceIds)
-        .order("payment_date", { ascending: false });
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
 
       if (paymentsError) throw paymentsError;
       const payments = (paymentsData || []) as PaymentRow[];

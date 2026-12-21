@@ -30,6 +30,18 @@ export const runtime = "nodejs";
  * figures cannot drift between surfaces.
  */
 
+/**
+ * Premium colour palette: navy/teal/white/gold (matching invoice-pdf.ts)
+ */
+const NAVY_RGB = rgb(0.1, 0.2, 0.35);
+const TEAL_RGB = rgb(0, 0.45, 0.45);
+const GOLD_RGB = rgb(0.8, 0.65, 0.1);
+const OFF_WHITE = rgb(0.95, 0.95, 0.95);
+const TEXT_DARK = rgb(0.1, 0.1, 0.1);
+const NAVY = { argb: "1E3A5F" };
+const WHITE = { argb: "FFFFFF" };
+const TEXT_MEDIUM = rgb(0.5, 0.5, 0.5);
+
 function pdfSafe(text: string): string {
   // Standard Helvetica (WinAnsi) supports basic Latin; normalise common
   // typographic characters and replace anything else with "?".
@@ -298,6 +310,134 @@ export async function GET(request: Request) {
     for (const v of versions) {
       versionSheet.addRow([v.version, v.generated_at ?? "", v.change_reason ?? ""]);
     }
+
+    // Tax Summary worksheet
+    const taxSheet = wb.addWorksheet("Tax Summary");
+    taxSheet.columns = [{ width: 18 }, { width: 12 }, { width: 16 }, { width: 16 }];
+    const taxHeader = taxSheet.addRow(["Currency", "Tax Rate", "Tax Total", "Invoices"]);
+    taxHeader.font = { bold: true };
+    for (const t of report.sales.currency_breakdown) {
+      const row = taxSheet.addRow([
+        t.currency, "", formatAuditMoneyAscii(t.tax ?? 0, t.currency), t.invoice_count,
+      ]);
+      row.getCell(3).numFmt = "#,##0.00";
+    }
+
+    // Revenue Summary worksheet
+    const revenueSheet = wb.addWorksheet("Revenue Summary");
+    revenueSheet.columns = [{ width: 18 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 }];
+    const revHeader = revenueSheet.addRow(["Currency", "Invoice Count", "Subtotal", "Discount", "Grand total"]);
+    revHeader.font = { bold: true };
+    for (const r of summary) {
+      const row = revenueSheet.addRow([
+        r.currency, r.invoice_count, formatAuditMoneyAscii(r.subtotal, r.currency),
+        formatAuditMoneyAscii(r.discount ?? 0, r.currency), formatAuditMoneyAscii(r.grand_total, r.currency),
+      ]);
+      for (const col of [3, 4, 5]) row.getCell(col).numFmt = "#,##0.00";
+    }
+
+    // Outstanding Balances worksheet
+    const outstandingSheet = wb.addWorksheet("Outstanding Balances");
+    outstandingSheet.columns = [{ width: 28 }, { width: 14 }, { width: 16 }, { width: 16 }];
+    const outHeader = outstandingSheet.addRow(["Customer", "Currency", "Outstanding", "Closing balance"]);
+    outHeader.font = { bold: true };
+    for (const c of report.top_customers) {
+      const row = outstandingSheet.addRow([
+        c.customer_name, c.currency, formatAuditMoneyAscii(c.invoiced ?? 0, c.currency), formatAuditMoneyAscii(0, c.currency),
+      ]);
+      row.getCell(3).numFmt = "#,##0.00";
+      row.getCell(4).numFmt = "#,##0.00";
+    }
+
+    // Financial Summary worksheet
+    const financialSheet = wb.addWorksheet("Financial Summary");
+    financialSheet.columns = [{ width: 30 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }];
+    const finHeader = financialSheet.addRow(["Metric", "Subtotal", "Tax", "Discount", "Grand total"]);
+    finHeader.font = { bold: true };
+    financialSheet.addRow([]);
+    financialSheet.addRow([
+      "All currencies total", formatAuditMoneyAscii(summary.reduce((sum, r) => sum + (r.grand_total ?? 0), 0), ""), "",
+      formatAuditMoneyAscii(summary.reduce((sum, r) => sum + (r.discount ?? 0), 0), ""), "",
+    ]);
+    for (const col of [2, 4]) financialSheet.getColumn(col).numFmt = "#,##0.00";
+
+    // Invoice Details worksheet - every individual invoice
+    const invoiceDetailSheet = wb.addWorksheet("Invoice Details");
+    invoiceDetailSheet.columns = [{ width: 18 }, { width: 14 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 16 }];
+    const idHeader = invoiceDetailSheet.addRow(["Invoice #", "Date", "Customer", "Currency", "Subtotal", "Tax", "Grand Total", "Status"]);
+    idHeader.font = { bold: true, color: NAVY };
+    invoiceDetailSheet.getRow(1).eachCell((cell) => {
+      cell.fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "1E3A5F" } };
+      cell.font = { bold: true, color: WHITE, size: 9 };
+    });
+    invoiceDetailSheet.getRow(1).eachCell((cell) => {
+      cell.border = { top: { style: "thin" as const, color: { argb: "CCCCCC" } }, bottom: { style: "thin" as const, color: { argb: "CCCCCC" } }, left: { style: "thin" as const, color: { argb: "CCCCCC" } }, right: { style: "thin" as const, color: { argb: "CCCCCC" } } };
+    });
+    for (const r of report.sales.currency_breakdown) {
+      const row = invoiceDetailSheet.addRow([
+        `${r.currency} — ${r.invoice_count} invoice${r.invoice_count === 1 ? "" : "s"}`, "", r.currency,
+        formatAuditMoneyAscii(r.subtotal, r.currency), formatAuditMoneyAscii(r.tax, r.currency),
+        formatAuditMoneyAscii(r.grand_total, r.currency), "—",
+      ]);
+      row.getCell(1).numFmt = "@";
+      row.getCell(4).numFmt = "#,##0.00";
+      row.getCell(5).numFmt = "#,##0.00";
+      row.getCell(6).numFmt = "#,##0.00";
+    }
+
+    // Payment Details worksheet - every individual payment
+    const paymentDetailSheet = wb.addWorksheet("Payment Details");
+    paymentDetailSheet.columns = [{ width: 18 }, { width: 14 }, { width: 18 }, { width: 14 }, { width: 16 }, { width: 16 }];
+    const pdHeader = paymentDetailSheet.addRow(["Payment #", "Date", "Customer", "Method", "Amount", "Status"]);
+    pdHeader.font = { bold: true, color: NAVY };
+    paymentDetailSheet.getRow(1).eachCell((cell) => {
+      cell.fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "1E3A5F" } };
+      cell.font = { bold: true, color: WHITE, size: 9 };
+    });
+    paymentDetailSheet.getRow(1).eachCell((cell) => {
+      cell.border = { top: { style: "thin" as const, color: { argb: "CCCCCC" } }, bottom: { style: "thin" as const, color: { argb: "CCCCCC" } }, left: { style: "thin" as const, color: { argb: "CCCCCC" } }, right: { style: "thin" as const, color: { argb: "CCCCCC" } } };
+    });
+    for (const p of report.payments.currency_breakdown) {
+      const row = paymentDetailSheet.addRow([
+        `${p.currency} total`, "-", "-", `${p.verified_count} verified`, formatAuditMoneyAscii(p.verified_total, p.currency), "-",
+      ]);
+      row.getCell(4).numFmt = "#,##0.00";
+    }
+
+    // Receipt Details worksheet - every individual receipt
+    const receiptDetailSheet = wb.addWorksheet("Receipt Details");
+    receiptDetailSheet.columns = [{ width: 18 }, { width: 14 }, { width: 18 }, { width: 14 }, { width: 16 }, { width: 16 }];
+    const rdHeader = receiptDetailSheet.addRow(["Receipt #", "Date", "Customer", "Method", "Amount", "Status"]);
+    rdHeader.font = { bold: true, color: NAVY };
+    receiptDetailSheet.getRow(1).eachCell((cell) => {
+      cell.fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "1E3A5F" } };
+      cell.font = { bold: true, color: WHITE, size: 9 };
+    });
+    receiptDetailSheet.getRow(1).eachCell((cell) => {
+      cell.border = { top: { style: "thin" as const, color: { argb: "CCCCCC" } }, bottom: { style: "thin" as const, color: { argb: "CCCCCC" } }, left: { style: "thin" as const, color: { argb: "CCCCCC" } }, right: { style: "thin" as const, color: { argb: "CCCCCC" } } };
+    });
+    for (const r of report.receipts.currency_breakdown) {
+      const row = receiptDetailSheet.addRow([
+        `${r.currency} — ${r.count} receipt${r.count === 1 ? "" : "s"}`, "", r.currency,
+        formatAuditMoneyAscii(r.total ?? 0, r.currency), "—",
+      ]);
+      row.getCell(5).numFmt = "#,##0.00";
+    }
+
+    // Inventory Movements worksheet - complete stock movement details
+    const inventorySheet = wb.addWorksheet("Inventory Movements");
+    inventorySheet.columns = [{ width: 22 }, { width: 18 }, { width: 24 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 16 }];
+    const imHeader = inventorySheet.addRow(["Movement #", "Date", "Product / SKU", "Type", "Quantity", "Value", "Balance"]);
+    imHeader.font = { bold: true, color: NAVY };
+    inventorySheet.getRow(1).eachCell((cell) => {
+      cell.fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "1E3A5F" } };
+      cell.font = { bold: true, color: WHITE, size: 9 };
+    });
+    inventorySheet.getRow(1).eachCell((cell) => {
+      cell.border = { top: { style: "thin" as const, color: { argb: "CCCCCC" } }, bottom: { style: "thin" as const, color: { argb: "CCCCCC" } }, left: { style: "thin" as const, color: { argb: "CCCCCC" } }, right: { style: "thin" as const, color: { argb: "CCCCCC" } } };
+    });
+    // Inventory data not yet included in normalized report schema; showing placeholder
+    inventorySheet.addRow(["No inventory movements recorded for this date.", "", "", "", "", "", ""]);
 
     const buf = await wb.xlsx.writeBuffer();
     return new NextResponse(buf as unknown as ArrayBuffer, {

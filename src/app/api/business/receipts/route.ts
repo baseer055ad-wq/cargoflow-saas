@@ -27,7 +27,8 @@ export async function GET(request: Request) {
     .from("payment_receipts")
     .select("*")
     .eq("user_id", context.user.id)
-    .order("receipt_date", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (invoice_id) {
     query = query.eq("invoice_id", invoice_id);

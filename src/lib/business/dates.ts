@@ -181,17 +181,6 @@ export function isFutureDate(dateStr: string, timeZone: string, now: Date = new 
 }
 
 /**
- * Resolves the business workspace timezone without an explicit workspace
- * setting. Mirrors the DB fallback: profile country > currency > UTC.
- */
-export function resolveBusinessTimeZone(
-  currency?: string,
-  userCountryCode?: string
-): string {
-  return resolveWorkspaceTimeZone({ currency, userCountryCode });
-}
-
-/**
  * Formats a Date as YYYY-MM-DD in the given timezone (for input max/default values).
  */
 export function formatDateForInput(date: Date, timeZone: string): string {
@@ -206,4 +195,73 @@ export function formatDateForInput(date: Date, timeZone: string): string {
   } catch {
     return date.toISOString().split("T")[0];
   }
+}
+
+/**
+ * Resolves the business workspace timezone without an explicit workspace
+ * setting. Mirrors the DB fallback: profile country > currency > UTC.
+ */
+export function resolveBusinessTimeZone(
+  currency?: string,
+  userCountryCode?: string
+): string {
+  return resolveWorkspaceTimeZone({ currency, userCountryCode });
+}
+
+/**
+ * Formats a Date as DD/MM/YYYY in the given timezone (Pakistan locale).
+ */
+export function formatDatePakistan(date: Date, timeZone: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+    return formatter.format(date);
+  } catch {
+    return date.toISOString().split("T")[0];
+  }
+}
+
+/**
+ * Formats a Date as DD/MM/YYYY in the given timezone (Pakistan locale).
+ * Alias for formatDatePakistan for explicit naming.
+ */
+export function formatDateLocal(date: Date, timeZone: string): string {
+  return formatDatePakistan(date, timeZone);
+}
+
+/**
+ * Formats a Date as hh:mm:ss A/PM in the given timezone (12-hour format).
+ */
+export function formatTime12h(date: Date, timeZone: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h12",
+    });
+    return formatter.format(date);
+  } catch {
+    return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h12" });
+  }
+}
+
+/**
+ * Formats a Date as DD/MM/YYYY hh:mm A/PM in the given timezone (Pakistan locale).
+ */
+export function formatDateTimePakistan(date: Date, timeZone: string): string {
+  return `${formatDatePakistan(date, timeZone)} ${formatTime12h(date, timeZone)}`;
+}
+
+/**
+ * Formats a Date as DD/MM/YYYY in the given timezone (Pakistan locale).
+ * Alias for formatDatePakistan for explicit naming.
+ */
+export function formatDate12h(date: Date, timeZone: string): string {
+  return formatDatePakistan(date, timeZone);
 }

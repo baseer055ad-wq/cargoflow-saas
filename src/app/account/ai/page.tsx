@@ -403,7 +403,7 @@ function DraftPreview({ draft, onApproved }: { draft: Draft; onApproved?: () => 
           customer_name: String(x.shipper ?? x.manualShipper ?? x.consignee ?? "Walk-in customer").slice(0, 120),
           invoice_date: x.date && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))
             ? x.date
-            : new Date().toISOString().slice(0, 10),
+            : undefined,
           currency: x.currency || undefined,
           lines: lines.map((l) => ({
             product_name: String(l.description ?? "Extracted item").slice(0, 200),

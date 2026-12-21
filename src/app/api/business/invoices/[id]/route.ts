@@ -58,14 +58,16 @@ export async function GET(
     .from("invoice_payments")
     .select("*")
     .eq("invoice_id", id)
-    .order("payment_date", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   // Get receipts for this invoice
   const { data: receipts } = await supabase
     .from("payment_receipts")
     .select("*")
     .eq("invoice_id", id)
-    .order("receipt_date", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   // Normalize response: map sales_invoice_lines -> lines, flatten business_settings
   const normalizedInvoice = {

@@ -94,7 +94,8 @@ function ReceiptsPageInner() {
         sales_invoices!left (invoice_number, currency)
       `)
       .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
     if (error) {
       setMessage({ text: error.message, type: "error" });

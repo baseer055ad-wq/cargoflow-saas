@@ -511,6 +511,38 @@ export function AuditTab() {
                 </div>
               </div>
 
+              {/* Ledger action buttons - separate from stored reports above */}
+              {ledger && (
+                <div className="ledger-actions" style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <button className="btn btn-secondary btn-block" onClick={() => window.open('/api/ai/audit/export-ledger?customer_id=' + customerId + '&date_from=' + dateFrom + '&date_to=' + dateTo + '&format=pdf', '_blank')}>
+                        <span className="svg-icon me-2">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8h-1V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h4v2h6v-2h2v2h4v2h2v-2h6v2h4zM6 16h4v2H6zM6 8h12v4H6zmM6 8h12v4H6"/></svg>
+                        </span>
+                        Download PDF
+                      </button>
+                    </div>
+                    <div className="form-field">
+                      <button className="btn btn-secondary btn-block" onClick={() => window.open('/api/ai/audit/export-ledger?customer_id=' + customerId + '&date_from=' + dateFrom + '&date_to=' + dateTo + '&format=xlsx', '_blank')}>
+                        <span className="svg-icon me-2">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8 10h2v2h-2zM5 11h2v2H5zM5 15h2v2H5z"/></svg>
+                        </span>
+                        Download Excel
+                      </button>
+                    </div>
+                    <div className="form-field">
+                      <button className="btn btn-primary btn-block" onClick={() => window.print()}>
+                        <span className="svg-icon me-2">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 14c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-2c0-1.1-.9-2-2-2h-2c-1.1 0-2 .9-2 2v2zm-2 4h2v2h-2zM5 11h2v2H5v-4zm0 4h2v2H5v-4zm4-5.6h2v2h-2v-2zm0 8.6h2v2h-2v-2zm2.8-2.8h1.4v1.4h-1.4zM6.6 10.6h1.4v1.4h-1.4zM18 6h2v2h-2V6zm0 4h2v2h-2v-4zm-6.4 1.2h1.4v1.4h-1.4zM13.4 13.4h1.4v1.4h-1.4zM2 22c.7 0 1.4-.2 2-.6l1.5-1.5c.5-.5.6-1.3.4-2l-1.1-1.1c-.3-.3-1-.3-1.3 0L5.8 15.1c-.3.4-.8.6-1.3.4l-3.6 3.6c-.4.4-.8.7-1.2.5l-1.5-1.5c-.3-.3-.8-.5-1.2-.3l-2 2z"/></svg>
+                        </span>
+                        Print Ledger
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="dash-card" style={{ marginTop: 24 }}>
                 <div className="card-header"><strong>Stored reports</strong></div>
                 <div className="card-body">
