@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { createClient } from "@/lib/supabase/client";
 import { SubscriptionGate } from "@/components/SubscriptionGate";
+import { day } from "@/lib/audit/tables";
 import { formatMoney } from "@/lib/utils";
 import { getPaymentMethodLabel as getMethodLabel } from "@/lib/business/payment-methods";
 
@@ -21,6 +22,11 @@ interface ReceiptData {
   sales_invoices: {
     id: string;
     invoice_number: string;
+    idempotency_key?:string;
+    subtotal:number;
+    total_discount:number;
+    total_tax:number;
+    sales_invoice_lines: {line_number:number;product_name:string;sku:string|null;quantity:number;unit_price:number;line_total:number}[];
     invoice_date: string;
     grand_total: number;
     amount_paid: number;
@@ -39,6 +45,7 @@ interface ReceiptData {
   } | null;
   invoice_payments: {
     id: string;
+    cash_tendered: number|null;
     amount: number;
     payment_method: string;
     payment_date: string;
@@ -86,7 +93,8 @@ function ReceiptPrintPageInner({
           *,
           sales_invoices!left (
             id,
-            invoice_number,
+            invoice_number,idempotency_key,subtotal,total_discount,total_tax,
+            sales_invoice_lines(line_number,product_name,sku,quantity,unit_price,line_total),
             invoice_date,
             grand_total,
             amount_paid,
@@ -104,7 +112,7 @@ function ReceiptPrintPageInner({
           ),
           invoice_payments!left (
             id,
-            amount,
+            cash_tendered,amount,
             payment_method,
             payment_date,
             transaction_reference,
@@ -187,7 +195,7 @@ function ReceiptPrintPageInner({
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
               <tbody>
                 <tr><td style={{ padding: "4px 0", fontWeight: 600, width: "140px" }}>Receipt #:</td><td>{receipt.receipt_number}</td></tr>
-                <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Date:</td><td>{new Date(receipt.receipt_date).toLocaleDateString("en-GB")}</td></tr>
+                <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Date:</td><td>{day(receipt.receipt_date)}</td></tr>
                 <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Payment Method:</td><td>{getMethodLabel(receipt.payment_method)}</td></tr>
                 <tr><td style={{ padding: "4px 0", fontWeight: 600 }}>Reference:</td><td>{receipt.transaction_reference || "—"}</td></tr>
                 {payment?.tron_tx_id && (
@@ -218,13 +226,19 @@ function ReceiptPrintPageInner({
             {invoice && (
               <div style={{ flex: 1, minWidth: "200px", textAlign: "right" }}>
                 <p style={{ margin: 0, fontWeight: 600 }}>Invoice: <a href={`/account/business/invoices/${invoice.id}`} style={{ color: "#1E3A5F" }}>{invoice.invoice_number}</a></p>
-                <p style={{ margin: "4px 0 0", color: "#666" }}>Invoice Date: {new Date(invoice.invoice_date).toLocaleDateString("en-GB")}</p>
+                <p style={{ margin: "4px 0 0", color: "#666" }}>Invoice Date: {day(invoice.invoice_date)}</p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Amount Received - Prominent */}
+        {invoice?.idempotency_key?.startsWith("pos-inv-") && <section>
+          <table style={{width:"100%",textAlign:"left",marginBottom:14}}><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Line total</th></tr></thead>
+          <tbody>{[...invoice.sales_invoice_lines].sort((a,b)=>a.line_number-b.line_number).map(l=><tr key={l.line_number}><td>{l.product_name} {l.sku}</td><td>{l.quantity}</td><td>{formatMoney(l.unit_price,invoice.currency)}</td><td>{formatMoney(l.line_total,invoice.currency)}</td></tr>)}</tbody></table>
+          <p>Subtotal {formatMoney(invoice.subtotal,invoice.currency)} · Discount {formatMoney(invoice.total_discount,invoice.currency)} · Tax {formatMoney(invoice.total_tax,invoice.currency)}</p>
+        </section>}
+        {receipt.payment_method==="cash"&&invoice&&<p>{payment?.cash_tendered==null?"Cash tendered and change unavailable":<>Tendered {formatMoney(payment.cash_tendered,invoice.currency)} · Change returned {formatMoney(Math.round(payment.cash_tendered*100-receipt.amount_received*100)/100,invoice.currency)}</>}</p>}
+        <div className="actions">{["standard","thermal-80mm","thermal-58mm"].map(t=><a className="btn btn-secondary" key={t} href={`/api/business/receipts/${receipt.id}/pdf?template=${t}`}>{t==="standard"?"A4 PDF":t}</a>)}</div>
         <div style={{ textAlign: "center", marginBottom: "24px", padding: "20px", background: "#e8f5e9", borderRadius: "8px" }}>
           <p style={{ margin: "0 0 8px", fontSize: "14px", color: "#2e7d32", textTransform: "uppercase", letterSpacing: "1px" }}>Amount Received</p>
           <p style={{ margin: 0, fontSize: "36px", fontWeight: 700, color: "#1b5e20" }}>

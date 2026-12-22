@@ -205,3 +205,19 @@ describe("PDF edge cases", () => {
     });
   }
 });
+
+for (const template of ["standard","thermal-80mm","thermal-58mm"] as const) {
+ it("preserves the applied amount, tender and returned cash in "+template,async()=>{
+ const file=path.join(OUT,"pos-"+template+".pdf")
+ const data={...receiptData,items:[{product_name:"USB Cables",quantity:1,unit_price:450,line_total:526.5}],subtotal:450,tax:76.5,discount:0,tender:1000,
+ receipt:{...receiptData.receipt,payment_method:"cash",amount_received:526.5,remaining_balance:0},
+ invoice:{...receiptData.invoice,grand_total:526.5,amount_paid_at_issuance:526.5}}
+ fs.writeFileSync(file,await generateReceiptPDF(data,template))
+ const {text,pages}=await inspect(file)
+ for(const value of ["USB Cables","526.50","1,000.00","473.50"])expect(text).toContain(value)
+ pages.forEach(p=>assertInside(p,template))
+ const old=file.replace(".pdf","-old.pdf")
+ fs.writeFileSync(old,await generateReceiptPDF({...data,tender:null},template))
+ expect((await inspect(old)).text).toContain("Unavailable")
+ })
+}

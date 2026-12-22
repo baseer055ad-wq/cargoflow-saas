@@ -362,10 +362,12 @@ export function PosTab() {
           // Less cash than the total is recorded as a partial payment.
           // Equal / more than the total (or blank) settles the full balance;
           // change is calculated against the authoritative invoice total.
+          payment.cash_tendered = round2(tendered);
           if (tendered < cartTotals.grandTotal) {
             payment.amount = round2(tendered);
           }
         }
+        if (!rawCash) payment.exact_cash = true;
         if (transactionRef.trim()) payment.transaction_reference = transactionRef.trim();
       } else {
         if (paymentAmount.trim() !== "") {
@@ -457,7 +459,7 @@ export function PosTab() {
         return;
       }
 
-      const paymentRow = res.payment as { id?: string; status?: string; amount?: number | string } | null | undefined;
+      const paymentRow = res.payment as { cash_tendered?: number | string | null; id?: string; status?: string; amount?: number | string } | null | undefined;
       const receiptRow = res.receipt as { id?: string; receipt_number?: string } | null | undefined;
       const inventory = res.inventory as { applied?: number | string } | null | undefined;
 
@@ -478,11 +480,9 @@ export function PosTab() {
 
       let cashTendered: number | null = null;
       let change: number | null = null;
-      if (paymentMethod === "cash") {
-        const rawCash = cashReceived.trim();
-        const entered = rawCash !== "" ? Number(rawCash) : grandTotal;
-        cashTendered = Number.isFinite(entered) ? round2(entered) : grandTotal;
-        change = cashTendered > grandTotal ? round2(cashTendered - grandTotal) : 0;
+      if (paymentRow?.cash_tendered != null && paymentRow.amount != null) {
+        cashTendered = Number(paymentRow.cash_tendered);
+        change = round2(cashTendered - Number(paymentRow.amount));
       }
 
       setLastSale({

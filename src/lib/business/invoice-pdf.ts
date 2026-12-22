@@ -937,7 +937,7 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
   // Gold accent line under totals section (premium only)
   if (isPremium) {
     drawRect(page, margin, y - 2, contentWidth, 1, GOLD_RGB);
-    y -= 5;
+    y -= 16;
   }
 
   for (let i = 0; i < totals.length; i++) {
