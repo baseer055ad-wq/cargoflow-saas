@@ -424,7 +424,7 @@ function calculateContentHeight(layout: LayoutCalculator): number {
       // Stacked: description line(s) + qty/price line + total line
       neededHeight = Math.max(rowHeight, descLines.length * 9) + 23;
     } else {
-      neededHeight = Math.max(rowHeight, descLines.length * 12);
+      neededHeight = Math.max(rowHeight, descLines.length * 12 + 10);
     }
     height += neededHeight + 1;
   }
@@ -735,7 +735,7 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
     });
     xPos += col.width;
   }
-  y -= headerHeight_ + (isThermal ? 6 : 2);
+  y -= isThermal ? headerHeight_ + 6 : headerHeight_ - 5;
 
   // Table rows
   for (let i = 0; i < lines.length; i++) {
@@ -750,11 +750,11 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
       // Stacked layout: description line(s), qty/price line, total line
       neededHeight = Math.max(rowHeight, descLines.length * 9) + 23;
     } else {
-      neededHeight = Math.max(rowHeight, descLines.length * (isThermal ? 10 : 12));
+      neededHeight = Math.max(rowHeight, descLines.length * 12 + 10);
     }
 
     // Check page break for A4
-    if (!isThermal && y < margin + 80) {
+    if (!isThermal && y - neededHeight < margin + 10) {
       page = pdfDoc.addPage([layout.pageWidth, layout.pageHeight]);
       y = layout.pageHeight - margin;
 
@@ -767,52 +767,30 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
         });
         xPos += col.width;
       }
-      y -= headerHeight_ + 2;
+      y -= headerHeight_ - 5;
     }
 
-    // Alternating row background for premium A4: light teal on even rows
-    const rowBgColor = isPremium && !isThermal ? (i % 2 === 0 ? LIGHT_TEAL_BG : OFF_WHITE) : null;
-
-    let lineY = y;
-    for (let li = 0; li < descLines.length; li++) {
-      const descFont = selectFont(fonts, descLines[li]);
-      drawText(page, descLines[li], margin + 3, lineY, { font: descFont, size: isThermal ? 7 : 9, color: textColor, fonts });
-      lineY -= isThermal ? 9 : 11;
-    }
-
-    // Draw cell borders and background for premium A4 non-thermal
+    // Use one common top and bottom edge for every cell. Paint before text.
     if (!isThermal) {
-      // Draw bottom border for each cell row, and optional background fill
-      const cellBottomY = lineY + (isThermal ? 0 : neededHeight);
-      
-      // Description cell border (left-aligned, full width)
-      page.drawLine({
-        start: { x: margin, y: cellBottomY },
-        end: { x: layout.pageWidth - margin, y: cellBottomY },
-        thickness: 0.5,
-        color: MEDIUM_GRAY,
+      const bottom = y - neededHeight;
+      if (isPremium) {
+        drawRect(page, margin, bottom, contentWidth, neededHeight, i % 2 === 0 ? LIGHT_TEAL_BG : OFF_WHITE);
+      }
+      let x = margin;
+      for (const col of colConfigs) {
+        page.drawLine({ start: { x, y }, end: { x, y: bottom }, thickness: 0.45, color: MEDIUM_GRAY });
+        x += col.width;
+      }
+      page.drawLine({ start: { x, y }, end: { x, y: bottom }, thickness: 0.45, color: MEDIUM_GRAY });
+      page.drawLine({ start: { x: margin, y: bottom }, end: { x, y: bottom }, thickness: 0.45, color: MEDIUM_GRAY });
+    }
+
+    let lineY = isThermal ? y : y - 14;
+    for (const text of descLines) {
+      drawText(page, text, margin + 3, lineY, {
+        font: selectFont(fonts, text), size: isThermal ? 7 : 9, color: textColor, fonts
       });
-
-      // Column borders for value cells
-      let cellXPos = margin + colConfigs[0].width;
-      for (let ci = 1; ci < colConfigs.length; ci++) {
-        page.drawLine({
-          start: { x: cellXPos, y: y - neededHeight + 2 },
-          end: { x: cellXPos, y: cellBottomY },
-          thickness: 0.5,
-          color: MEDIUM_GRAY,
-        });
-        cellXPos += colConfigs[ci].width;
-      }
-
-      // Row background fill (light teal for even rows in premium)
-      if (rowBgColor) {
-        const fillRect = isPremium && i % 2 === 0 ? { x: margin, y: y - neededHeight + 2, width: contentWidth, height: neededHeight } : null;
-        if (fillRect) {
-          // pdf-lib doesn't have a direct fill rect, we'll draw a rectangle with background color via the text rendering approach
-          // Instead, we rely on the alternating wrap text background approach below
-        }
-      }
+      lineY -= isThermal ? 9 : 12;
     }
 
     if (isThermal) {
@@ -831,7 +809,7 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
         font: fonts.bold, size: 7, color: textColor, align: "right", fonts,
       });
     } else {
-      const colY = y - (neededHeight - (isThermal ? 8 : 10)) / 2;
+      const colY = y - neededHeight / 2 - 3;
       const cols = [
         { val: line.quantity.toString(), width: colConfigs[1].width, align: "center" as const },
         { val: line.unit, width: colConfigs[2]?.width || 0, align: "center" as const },
@@ -861,17 +839,9 @@ export async function generateInvoicePDF(data: InvoiceData, template: InvoiceTem
         }
       }
 
-      // Draw row separator line after each row (premium bordered table effect)
-      const rowBottomY = y - neededHeight + 2;
-      page.drawLine({
-        start: { x: margin, y: rowBottomY },
-        end: { x: layout.pageWidth - margin, y: rowBottomY },
-        thickness: 0.3,
-        color: MEDIUM_GRAY,
-      });
     }
 
-    y -= neededHeight + 1;
+    y -= neededHeight + (isThermal ? 1 : 0);
   }
 
   // ===== TOTALS =====

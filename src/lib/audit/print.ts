@@ -82,6 +82,7 @@ export async function printTables(title: string, meta: string, tables: Table[], 
     y -= 10;
   };
   start();
+  const freshY = y;
   for (const t of tables) {
     const weights = t.columns.map((h, j) =>
       t.money.includes(j)
@@ -97,8 +98,11 @@ export async function printTables(title: string, meta: string, tables: Table[], 
     const wrap = (v: string, j: number, head = false) =>
       splitLines(clean(v), head ? bold : regular, size, widths[j] - 10);
     const headers = t.columns.map((v, j) => wrap(v, j, true));
+    const lineHeight = 11.5;
+    const padding = 7;
+    const height = (cells: string[][]) => padding + Math.max(...cells.map(c => c.length)) * lineHeight;
     const draw = (cells: string[][], head: boolean, stripe: boolean) => {
-      const h = 10 + Math.max(...cells.map((c) => c.length)) * 13;
+      const h = height(cells);
       let x = L;
       cells.forEach((lines, j) => {
         page.drawRectangle({
@@ -114,7 +118,7 @@ export async function printTables(title: string, meta: string, tables: Table[], 
         lines.forEach((line, k) =>
           page.drawText(line, {
             x: !head && t.money.includes(j) ? x + widths[j] - 5 - font.widthOfTextAtSize(line, size) : x + 5,
-            y: y - 14 - k * 13,
+            y: y - 12 - k * lineHeight,
             size,
             font,
             color: head ? white : navy,
@@ -130,34 +134,43 @@ export async function printTables(title: string, meta: string, tables: Table[], 
       y -= 9;
       draw(headers, true, false);
     };
-    if (y < 145) start();
-    heading();
+    const wrapRow = (row: Table["rows"][number]) => row.map((v, j) =>
+      wrap(v == null ? "-" : typeof v === "number" && t.money.includes(j)
+        ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : String(v), j),
+    );
+    const headingHeight = 25 + height(headers);
+    const footer = 36;
+    const capacity = freshY - headingHeight - footer;
+    if (capacity < padding + lineHeight) throw new Error("Report header leaves no space for rows");
     if (!t.rows.length) {
+      if (y < footer + headingHeight + 18) start();
+      heading();
       y -= 18;
       page!.drawText("No records", { x: L + 5, y, size: 9, font: regular, color: navy });
     }
     for (const [idx, row] of t.rows.entries()) {
-      const cells = row.map((v, j) =>
-        wrap(
-          v == null
-            ? "-"
-            : typeof v === "number" && t.money.includes(j)
-              ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-              : String(v),
-          j,
-        ),
-      );
-      let left = Math.max(...cells.map((c) => c.length));
-      if (y - 10 - left * 13 < 36 && left < 28) {
+      const cells = wrapRow(row);
+      // Keep the last pair together when a fresh page can accommodate both.
+      let required = height(cells);
+      if (idx === t.rows.length - 2) {
+        const pair = required + height(wrapRow(t.rows[idx + 1]));
+        if (pair <= capacity) required = pair;
+      }
+      const space = y - footer - (idx === 0 ? headingHeight : 0);
+      if (space < Math.min(required, capacity)) {
         start();
         heading();
+      } else if (idx === 0) {
+        heading();
       }
+      let left = Math.max(...cells.map(c => c.length));
       while (left > 0) {
-        if (y < 60) {
+        if (y < footer + padding + lineHeight) {
           start();
           heading();
         }
-        const count = Math.min(left, Math.floor((y - 46) / 13));
+        const count = Math.min(left, Math.floor((y - footer - padding) / lineHeight));
         draw(
           cells.map((c) => c.splice(0, count)),
           false,

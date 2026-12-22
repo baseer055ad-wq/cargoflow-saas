@@ -319,6 +319,14 @@ export async function generateInvoiceExcel(data: InvoiceExcelData): Promise<Uint
   const amountPaid = data.invoice.paid_amount ?? data.invoice.amount_paid ?? 0;
   const outstandingBalance = data.invoice.outstanding_amount ?? data.invoice.remaining_balance ?? 0;
 
+  sheet.getCell(`A${row}`).value = "Amount Paid:";
+  sheet.getCell(`A${row}`).style = { ...labelStyle, alignment: { horizontal: "right" }, border: thinBorder };
+  sheet.mergeCells(`B${row}:G${row}`);
+  const paidCell = sheet.getCell(`B${row}`);
+  paidCell.value = amountPaid;
+  paidCell.style = { numFmt: "#,##0.00", alignment: { horizontal: "right" }, border: thinBorder };
+  row++;
+
   const balanceLabel = outstandingBalance > 0 ? "BALANCE DUE:" : "Outstanding Balance:";
   const balanceRow = sheet.getRow(row);
   balanceRow.getCell(1).value = balanceLabel;
@@ -340,14 +348,13 @@ export async function generateInvoiceExcel(data: InvoiceExcelData): Promise<Uint
   row += 2;
 
   // ----- Payment Method Note -----
-  const payMethodLabel = data.invoice.payment_method || data.invoice.payment_status || "Payment Method";
-  if (payMethodLabel && payMethodLabel !== "Payment Method") {
-    const payRow = sheet.getRow(row);
-    payRow.getCell(1).value = `${payMethodLabel}:`;
-    payRow.getCell(1).style = {
-      font: { size: 10 },
-      border: thinBorder,
-    };
+  const method = data.invoice.payment_method?.trim();
+  if (method) {
+    sheet.getCell(`A${row}`).value = "Payment Method:";
+    sheet.getCell(`A${row}`).style = { ...labelStyle, border: thinBorder };
+    sheet.mergeCells(`B${row}:G${row}`);
+    sheet.getCell(`B${row}`).value = method.replace(/_/g, " ");
+    sheet.getCell(`B${row}`).border = thinBorder;
     row++;
   }
 
