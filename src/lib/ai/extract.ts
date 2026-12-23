@@ -194,7 +194,6 @@ const PATTERNS: Array<{ key: keyof ExtractedFields; regex: RegExp; group?: numbe
   { key: "assessable", regex: /\bASSESSABLE\s*(?:VALUE|AMOUNT)?\s*[:,\-|]\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\b/i, group: 1 },
 ];
 
-const HS_PATTERN = /\b(\d{2}\.?\d{2}\.?\d{2}\.?\d{2})\b/g; // loose HS code (global for matchAll)
 const MONEY_PATTERN = /\b(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+\.\d{2})\b/;
 
 /**
@@ -204,6 +203,12 @@ const MONEY_PATTERN = /\b(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+\.\d{2})\b/;
  */
 export function extractFromText(text: string, docType: WorkspaceDocType): ExtractionResult {
   const extracted: ExtractedFields = {};
+  // Keep separators within names and thousands. Normalize simple tabular item rows for matching only.
+  text = text.split(/\r?\n/).map(row => {
+    if (/^\d{1,3}\s*[,|]/.test(row) && !row.includes('"'))
+      return row.split(row.includes("|") ? "|" : ",").map(s => s.trim()).join(" ");
+    return row.replace(/^([A-Za-z][A-Za-z .\/]{1,32})\s*[,|]\s*/, "$1: ");
+  }).join("\n");
   const issues: ExtractionIssue[] = [];
   const confidence: Record<string, number> = {};
   const mapping: FieldMapping[] = [];
@@ -227,6 +232,39 @@ export function extractFromText(text: string, docType: WorkspaceDocType): Extrac
       }
     }
   }
+
+  // Prefer the full, explicitly labelled reference over a substring of a document ID.
+  for (const [field, label] of [
+    ["gdRef", /^(?:GD|GOODS DECLARATION)\s*(?:REF(?:ERENCE)?|NUMBER|NO\.?)?\s*[:|,]\s*([A-Z0-9][A-Z0-9/-]{2,})/im],
+    ["doNumber", /^(?:D\/?O|DELIVERY ORDER)\s*(?:REF(?:ERENCE)?|NUMBER|NO\.?)?\s*[:|,]\s*([A-Z0-9][A-Z0-9/-]{2,})/im],
+    ["blNo", /^(?:B\/?L|BILL OF LADING)\s*(?:REF(?:ERENCE)?|NUMBER|NO\.?)?\s*[:|,]\s*([A-Z0-9][A-Z0-9/-]{2,})/im],
+  ] as const) {
+    const explicit = label.exec(text)?.[1];
+    if (explicit) {
+      extracted[field] = explicit;
+      confidence[field] = 0.9;
+      if (!mapping.some(m => m.source === field)) mapping.push({source:field,target:field,confidence:0.9});
+    } else if (extracted.documentNumber && /^(GD|DO|BL)-/i.test(extracted.documentNumber)
+        && extracted[field] === extracted.documentNumber.slice(3)) {
+      extracted[field] = extracted.documentNumber;
+    }
+  }
+
+  // Only tolerate one inserted letter in a standalone party label followed by a colon.
+  // Never edit the party name. Surface the correction for human review.
+  text = text.replace(/^([a-z]{8,10})(?= *:)/gim, label => {
+    const key = label.toLowerCase();
+    for (const field of ["shipper","consignee"]) {
+      if (key.length !== field.length + 1) continue;
+      for (let i=0; i<key.length; i++) {
+        if (key.slice(0,i) + key.slice(i+1) === field) {
+          issues.push({kind:"uncertain",field,severity:"warning",message:"Check the "+field+" name. The source label may contain an extra letter."});
+          return field;
+        }
+      }
+    }
+    return label;
+  });
 
   // --- 2) Party extraction (shipper/consignee/notify) ---
   // Find all role keywords and their positions, then extract content between them
@@ -300,15 +338,7 @@ export function extractFromText(text: string, docType: WorkspaceDocType): Extrac
     mapping.push({ source: "lines", target: "lines", confidence: 0.6, note: "table heuristic" });
   }
 
-  // --- 4) HS codes (fallback: global scan when rows had none) ---
-  if (lines.length && lines.every((l) => !l.hs)) {
-    const hsMatches = [...text.matchAll(HS_PATTERN)];
-    for (let i = 0; i < Math.min(hsMatches.length, lines.length); i++) {
-      const hs = hsMatches[i]?.[1];
-      if (hs) lines[i]!.hs = hs.replace(/\./g, "");
-    }
-  }
-
+  // Do not assign unrelated eight-digit numbers to products.
   // --- 5) Money fields (gross/net weight, packages, assessable, duty) ---
   for (const key of ["grossWeight", "netWeight", "packages", "assessable", "duty"] as Array<keyof ExtractedFields>) {
     const m = text.match(new RegExp(`${key.replace(/([A-Z])/g, " $1").trim()}[\\s:]+(${MONEY_PATTERN.source})`, "i"));
@@ -319,15 +349,20 @@ export function extractFromText(text: string, docType: WorkspaceDocType): Extrac
     }
   }
 
-  // --- 6) Defaults for known fields ---
-  if (!extracted.currency) {
-    extracted.currency = "USD";
-    confidence.currency = 0.5;
+  // Preserve the source text. Accept only unambiguous recognized currency codes.
+  const currencyPattern = PATTERNS.find(p => p.key === "currency")!.regex;
+  const codes = new Set([...text.matchAll(new RegExp(currencyPattern.source, "gi"))].map(m => m[0].toUpperCase()));
+  if (codes.size === 1 && extracted.currency) {
+    extracted.currency = extracted.currency.toUpperCase();
+  } else if (codes.size > 1) {
+    delete extracted.currency;
+    delete confidence.currency;
+    const index = mapping.findIndex(m => m.source === "currency");
+    if (index >= 0) mapping.splice(index, 1);
+    issues.push({ kind:"conflicting", field:"currency", severity:"error",
+      message:"Multiple currency codes found. Confirm the correct currency manually." });
   }
-  if (!extracted.incoterm) {
-    extracted.incoterm = "FOB";
-    confidence.incoterm = 0.5;
-  }
+  if (extracted.gdKind) extracted.gdKind = extracted.gdKind.toLowerCase() as "export" | "import";
 
   // --- 7) Issue flagging ---
   const mandatory = MANDATORY[docType];
@@ -412,6 +447,15 @@ export function guessDocType(text: string): WorkspaceDocType {
     origin: 0,
   };
   const lower = text.toLowerCase();
+  const headings: [WorkspaceDocType, string][] = [
+    ["commercial","commercial invoice"], ["proforma","proforma invoice"],
+    ["bl","bill of lading"], ["packing","packing list"], ["origin","certificate of origin"],
+    ["do","delivery order"], ["gd","goods declaration"], ["booking","booking confirmation"]
+  ];
+  const first = lower.split(/\r?\n/).find(l => l.trim() && !l.startsWith("# sheet:"))?.trim() ?? "";
+  for (const [type, heading] of headings) {
+    if (first.replace(/^(export|import) /, "").startsWith(heading)) return type;
+  }
   const add = (type: WorkspaceDocType, keywords: string[], weight = 1) => {
     for (const k of keywords) if (lower.includes(k)) scores[type] += weight;
   };

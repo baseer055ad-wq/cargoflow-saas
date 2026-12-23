@@ -54,17 +54,11 @@ export async function POST(request: Request) {
   const uploadCheck = await checkDailyLimit(userId, "file_upload", gate.flags?.maxUploadsPerDay ?? 20, files.length);
   if (!uploadCheck.allowed) return usageLimitResponse("file_upload", uploadCheck);
 
-  let totalPages = 0;
-  for (const f of files) {
-    if (f.type === "application/pdf") totalPages += 1; // rough; pdf-parse gives real count
-  }
-  if (totalPages === 0 && files.some((f) => f.type.startsWith("image/"))) {
-    totalPages = files.filter((f) => f.type.startsWith("image/")).length;
-  }
-  if (totalPages > 0) {
-    const ocrCheck = await checkDailyLimit(userId, "ocr_page", gate.flags?.maxOcrPagesPerDay ?? 40, totalPages);
-    if (!ocrCheck.allowed) return usageLimitResponse("ocr_page", ocrCheck);
-  }
+  const deadline = Date.now() + 42000;
+  const review = new Set<string>();
+  const problems = new Set<string>();
+  // Charge OCR only for pages that actually need it. Digital pages use no OCR.
+  const ocrLimit = gate.flags?.maxOcrPagesPerDay ?? 40;
 
   // 4) Process each file
   const supabase = await createClient();
@@ -103,7 +97,32 @@ export async function POST(request: Request) {
       .single();
 
     // Extract text
-    const extracted = await extractFromFile({ buffer, mimeType: file.type, fileName: file.name });
+    if (!uploadRow) return NextResponse.json({error:"Could not register upload."}, {status:500});
+    await recordUsage({userId, agent:"document", kind:"file_upload", units:1});
+    let limitResponse: NextResponse | undefined;
+    let extracted: Awaited<ReturnType<typeof extractFromFile>>;
+    try {
+      extracted = await extractFromFile({
+        buffer, mimeType:file.type, fileName:file.name, deadline,
+        beforeOcr: async () => {
+          const check = await checkDailyLimit(userId,"ocr_page",ocrLimit,1);
+          if (!check.allowed) {
+            limitResponse = usageLimitResponse("ocr_page",check);
+            throw new Error("OCR limit reached");
+          }
+          await recordUsage({userId,agent:"document",kind:"ocr_page",units:1});
+        },
+      });
+    } catch (err) {
+      const message = limitResponse ? "OCR page limit reached." :
+        err instanceof Error && /^(Split PDFs|Split scans|Processing limit|OCR timed out)/.test(err.message)
+          ? "Document processing limit reached. Try a smaller batch."
+          : "Cannot read this document. Check the file type, resolution and password protection.";
+      await supabase.from("ai_uploads").update({status:"failed",error:message}).eq("id",uploadRow.id);
+      return limitResponse ?? NextResponse.json({error:message}, {status:422});
+    }
+    if (extracted.review) review.add(extracted.review);
+    if (extracted.warning) problems.add(extracted.warning);
 
     // Update upload row with extracted text
     await supabase
@@ -123,11 +142,6 @@ export async function POST(request: Request) {
       kind: extracted.kind,
     });
 
-    // Record usage
-    await recordUsage({ userId, agent: "document", kind: "file_upload", units: 1 });
-    if (extracted.kind === "image_ocr" || extracted.kind === "pdf_scanned") {
-      await recordUsage({ userId, agent: "document", kind: "ocr_page", units: extracted.pageCount ?? 1 });
-    }
   }
 
   // 5) Combine extracted text from all files
@@ -135,6 +149,9 @@ export async function POST(request: Request) {
 
   // 6) Deterministic extraction
   const result = extractFromText(combinedText, docType);
+
+  for (const message of problems) result.issues.push({kind:"invalid", field:"source", severity:"error", message});
+  for (const message of review) result.issues.push({kind:"uncertain", field:"source", severity:"warning", message});
 
   // 7) Create draft. Drafts with mandatory-field errors stay in `draft`
   // until resolved; complete extractions go straight to `awaiting_review`.
